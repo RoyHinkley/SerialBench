@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.IO.Ports;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -29,11 +28,12 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     private string? portName;
     private int baudRate = 115200;
-    private Parity parity = Parity.None;
+    private SerialParity parity = SerialParity.None;
     private int dataBits = 8;
-    private StopBits stopBits = StopBits.One;
-    private Handshake handshake = Handshake.None;
-    private SerialChannel.RtsModes rtsMode = SerialChannel.RtsModes.Enabled;
+    private SerialStopBits stopBits = SerialStopBits.One;
+    private SerialHandshake handshake = SerialHandshake.None;
+    private bool? rtsEnable = true;
+    private bool dtrEnable = true;
     private int millisecondsBetweenMessages = -1;
     private int millisecondsBetweenBytes = -1;
     private int maximumMillisecondsSilenceInMessage = 5;
@@ -59,11 +59,13 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
 
     public string? PortName { get => portName; set => Set(ref portName, value); }
     public int BaudRate { get => baudRate; set => Set(ref baudRate, value); }
-    public Parity Parity { get => parity; set => Set(ref parity, value); }
+    public SerialParity Parity { get => parity; set => Set(ref parity, value); }
     public int DataBits { get => dataBits; set => Set(ref dataBits, value); }
-    public StopBits StopBits { get => stopBits; set => Set(ref stopBits, value); }
-    public Handshake Handshake { get => handshake; set => Set(ref handshake, value); }
-    public SerialChannel.RtsModes RtsMode { get => rtsMode; set => Set(ref rtsMode, value); }
+    public SerialStopBits StopBits { get => stopBits; set => Set(ref stopBits, value); }
+    public SerialHandshake Handshake { get => handshake; set => Set(ref handshake, value); }
+    /// <summary>Null indicates an unresolved legacy RTS selection; an explicit choice is required before connecting.</summary>
+    public bool? RtsEnable { get => rtsEnable; set => Set(ref rtsEnable, value); }
+    public bool DtrEnable { get => dtrEnable; set => Set(ref dtrEnable, value); }
     public int MillisecondsBetweenMessages { get => millisecondsBetweenMessages; set => Set(ref millisecondsBetweenMessages, Math.Max(-1, value)); }
     public int MillisecondsBetweenBytes { get => millisecondsBetweenBytes; set => Set(ref millisecondsBetweenBytes, Math.Max(-1, value)); }
     public int MaximumMillisecondsSilenceInMessage { get => maximumMillisecondsSilenceInMessage; set => Set(ref maximumMillisecondsSilenceInMessage, Math.Max(0, value)); }
@@ -91,13 +93,33 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
         try
         {
             if (!File.Exists(LastConfigurationPath)) return new TerminalConfiguration();
-            var loaded = JsonSerializer.Deserialize<TerminalConfiguration>(File.ReadAllText(LastConfigurationPath), JsonOptions) ?? new TerminalConfiguration();
-#pragma warning disable CS0618
-            if (loaded.ReceivedDataFormat == ReceivedDataFormat.EscapedText) loaded.receivedDataFormat = ReceivedDataFormat.Text;
-#pragma warning restore CS0618
-            return loaded;
+            return Load(LastConfigurationPath);
         }
         catch { return new TerminalConfiguration(); }
+    }
+
+    public static TerminalConfiguration Load(string path)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var root = document.RootElement;
+        var loaded = root.Deserialize<TerminalConfiguration>(JsonOptions) ?? new TerminalConfiguration();
+#pragma warning disable CS0618
+        if (loaded.ReceivedDataFormat == ReceivedDataFormat.EscapedText) loaded.receivedDataFormat = ReceivedDataFormat.Text;
+#pragma warning restore CS0618
+        // A previously persisted Toggle (or unknown mode) must not silently select an RTS state.
+        // The historical enum assigned Enabled=0, Disabled=1, Toggle=2.
+        if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty(nameof(RtsEnable), out _) && root.TryGetProperty("RtsMode", out var legacy))
+        {
+            loaded.rtsEnable = legacy.ValueKind switch
+            {
+                JsonValueKind.String when string.Equals(legacy.GetString(), "Enabled", StringComparison.OrdinalIgnoreCase) => true,
+                JsonValueKind.String when string.Equals(legacy.GetString(), "Disabled", StringComparison.OrdinalIgnoreCase) => false,
+                JsonValueKind.Number when legacy.TryGetInt32(out var enabled) && enabled == 0 => true,
+                JsonValueKind.Number when legacy.TryGetInt32(out var disabled) && disabled == 1 => false,
+                _ => null
+            };
+        }
+        return loaded;
     }
 
     public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
@@ -105,7 +127,7 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
 
     public string Describe()
     {
-        var connection = $"{PortName ?? "(no port)"} {BaudRate} {DataBits}{ParityAbbreviation(Parity)}{StopBitsAbbreviation(StopBits)}, handshake={Handshake}, RTS={RtsMode}" +
+        var connection = $"{PortName ?? "(no port)"} {BaudRate} {DataBits}{ParityAbbreviation(Parity)}{StopBitsAbbreviation(StopBits)}, handshake={Handshake}, RTS={RtsEnable?.ToString() ?? "unresolved"}, DTR={DtrEnable}" +
             $", messagePacing={MillisecondsBetweenMessages}ms bytePacing={MillisecondsBetweenBytes}ms receiveSilence={MaximumMillisecondsSilenceInMessage}ms";
         var protocol = $", layout={FrameLayout} start=\"{StartExpression}\" end=\"{EndExpression}\" check={CheckKind}";
         if (CheckKind != MessageCheckKind.Crc16) return connection + protocol;
@@ -117,7 +139,8 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
     public SerialPortSettings CreatePortSettings()
     {
         if (string.IsNullOrWhiteSpace(PortName)) throw new InvalidOperationException("No serial port is selected.");
-        return new SerialPortSettings(PortName, BaudRate, Parity, DataBits, StopBits, Handshake);
+        if (RtsEnable is not bool rts) throw new InvalidOperationException("Select an explicit RTS enabled or disabled setting. Legacy RTS Toggle is not supported.");
+        return new SerialPortSettings(PortName, BaudRate, Parity, DataBits, StopBits, Handshake, rts, DtrEnable);
     }
 
     public bool TryCreateCrcOptions(out CrcOptions? options, out string? error)
@@ -164,7 +187,6 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
         if (!TryCreateProtocolSettings(out var protocolSettings, out error)) return false;
         channelConfiguration = new SerialChannelConfiguration(portSettings)
         {
-            RtsMode = RtsMode,
             MillisecondsBetweenMessages = MillisecondsBetweenMessages,
             MillisecondsBetweenBytes = MillisecondsBetweenBytes,
             MaximumMillisecondsSilenceInMessage = MaximumMillisecondsSilenceInMessage,
@@ -174,8 +196,8 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
     }
 
     private static bool LayoutHasCheck(FrameLayout layout) => layout is FrameLayout.PC or FrameLayout.PEC or FrameLayout.SPC or FrameLayout.SPEC or FrameLayout.PCE;
-    private static string ParityAbbreviation(Parity value) => value switch { Parity.None => "N", Parity.Odd => "O", Parity.Even => "E", Parity.Mark => "M", Parity.Space => "S", _ => value.ToString() };
-    private static string StopBitsAbbreviation(StopBits value) => value switch { StopBits.One => "1", StopBits.OnePointFive => "1.5", StopBits.Two => "2", _ => value.ToString() };
+    private static string ParityAbbreviation(SerialParity value) => value switch { SerialParity.None => "N", SerialParity.Odd => "O", SerialParity.Even => "E", SerialParity.Mark => "M", SerialParity.Space => "S", _ => value.ToString() };
+    private static string StopBitsAbbreviation(SerialStopBits value) => value switch { SerialStopBits.One => "1", SerialStopBits.OnePointFive => "1.5", SerialStopBits.Two => "2", _ => value.ToString() };
     private static bool TryHex16(string text, string name, out ushort value, out string? error) { if (ushort.TryParse(NormalizeHex(text), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value)) { error = null; return true; } error = $"Invalid {name}: '{text}'. Enter 1-4 hexadecimal digits."; return false; }
     private static string NormalizeHex(string? text) { var value = text?.Trim() ?? string.Empty; return value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? value[2..] : value; }
     private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) { if (EqualityComparer<T>.Default.Equals(field, value)) return; var oldValue = field; field = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName)); Changed?.Invoke(this, new ConfigurationChangedEventArgs(propertyName!, oldValue, value)); }

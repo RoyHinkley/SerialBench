@@ -30,8 +30,8 @@ public sealed partial class MainWindow : Window
     {
         DataContext = configuration; InitializeComponent();
         BaudBox.ItemsSource = new[] { 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 };
-        ParityBox.ItemsSource = Enum.GetValues<Parity>(); DataBitsBox.ItemsSource = new[] { 5, 6, 7, 8 }; StopBitsBox.ItemsSource = new[] { StopBits.One, StopBits.OnePointFive, StopBits.Two };
-        HandshakeBox.ItemsSource = Enum.GetValues<Handshake>(); RtsBox.ItemsSource = Enum.GetValues<SerialChannel.RtsModes>(); ReceivedFormatBox.ItemsSource = new[] { ReceivedDataFormat.Text, ReceivedDataFormat.Bytes };
+        ParityBox.ItemsSource = Enum.GetValues<SerialParity>(); DataBitsBox.ItemsSource = new[] { 5, 6, 7, 8 }; StopBitsBox.ItemsSource = new[] { SerialStopBits.One, SerialStopBits.OnePointFive, SerialStopBits.Two };
+        HandshakeBox.ItemsSource = Enum.GetValues<SerialHandshake>(); ReceivedFormatBox.ItemsSource = new[] { ReceivedDataFormat.Text, ReceivedDataFormat.Bytes };
         FrameLayoutBox.ItemsSource = Enum.GetValues<FrameLayout>(); CheckKindBox.ItemsSource = Enum.GetValues<MessageCheckKind>();
         configuration.PropertyChanged += Configuration_PropertyChanged; configuration.Changed += Configuration_Changed; log.EntryRecorded += AppendDiagnostic;
         session.Log = log; session.DataReceived += ReceivedDataReceived; session.Connected += (_, _) => PostConnectionState(); session.Disconnecting += (_, _) => PostConnectionState(false);
@@ -78,14 +78,14 @@ public sealed partial class MainWindow : Window
         var bytesMode = configuration.ReceivedDataFormat == ReceivedDataFormat.Bytes;
         var payload = bytesMode ? BinaryDataFormatter.ToHexBytes(data.PayloadBytes.Span) : ByteExpression.Format(data.PayloadBytes.Span);
         var result = payload;
-        if (configuration.ShowCrcBytes && !data.CrcBytes.IsEmpty)
+        if (configuration.ShowCrcBytes && !data.CheckBytes.IsEmpty)
         {
-            var crc = bytesMode ? BinaryDataFormatter.ToHexBytes(data.CrcBytes.Span) : ByteExpression.Format(data.CrcBytes.Span);
+            var crc = bytesMode ? BinaryDataFormatter.ToHexBytes(data.CheckBytes.Span) : ByteExpression.Format(data.CheckBytes.Span);
             result += (result.Length == 0 ? string.Empty : " ") + crc;
         }
-        if (data.CrcValid == false)
+        if (data.CheckValid == false)
         {
-            var received = data.ReceivedCrc is ushort r ? $"0x{r:X4}" : "unknown";
+            var received = data.ReceivedCheckCode is int r ? $"0x{r:X4}" : "unknown";
             var residue = data.CalculatedResidue is ushort c ? $"0x{c:X4}" : "unknown";
             var expected = data.ExpectedResidue is ushort e ? $"0x{e:X4}" : "unknown";
             result += $"  [CRC ERROR: received {received}, residue {residue}, expected {expected}]";
@@ -165,7 +165,7 @@ public sealed partial class MainWindow : Window
         Title = connected && !string.IsNullOrWhiteSpace(portName) ? $"{portName} - {ApplicationTitle}" : ApplicationTitle;
         ConnectButton.Content = connected ? "Disconnect" : "Connect";
         SendButton.IsEnabled = connected;
-        PortBox.IsEnabled = !connected; BaudBox.IsEnabled = !connected; ParityBox.IsEnabled = !connected; DataBitsBox.IsEnabled = !connected; StopBitsBox.IsEnabled = !connected; HandshakeBox.IsEnabled = !connected; RtsBox.IsEnabled = !connected; RefreshPortsButton.IsEnabled = !connected;
+        PortBox.IsEnabled = !connected; BaudBox.IsEnabled = !connected; ParityBox.IsEnabled = !connected; DataBitsBox.IsEnabled = !connected; StopBitsBox.IsEnabled = !connected; HandshakeBox.IsEnabled = !connected; RtsBox.IsEnabled = !connected; DtrBox.IsEnabled = !connected; RefreshPortsButton.IsEnabled = !connected;
     }
     private void MainWindow_Closed(object? sender, EventArgs e) { configuration.PropertyChanged -= Configuration_PropertyChanged; configuration.Changed -= Configuration_Changed; try { configuration.SaveLast(); } catch { } log.EntryRecorded -= AppendDiagnostic; session.Dispose(); log.Dispose(); }
 }

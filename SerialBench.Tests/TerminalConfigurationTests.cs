@@ -86,5 +86,72 @@ public sealed class TerminalConfigurationTests
         Assert.Contains("end sequence", error);
     }
 
+    [Fact]
+    public void PortSettingsUseLibraryEnumsAndEnabledControlSignalDefaults()
+    {
+        var configuration = new TerminalConfiguration { PortName = "test" };
+        var defaults = configuration.CreatePortSettings();
+        Assert.True(defaults.RtsEnable);
+        Assert.True(defaults.DtrEnable);
+
+        configuration.Parity = SerialParity.Odd;
+        configuration.StopBits = SerialStopBits.Two;
+        configuration.Handshake = SerialHandshake.RequestToSend;
+        configuration.RtsEnable = false;
+        configuration.DtrEnable = false;
+
+        Assert.True(configuration.TryCreateChannelConfiguration(out var channel, out var error), error);
+        Assert.NotNull(channel);
+        Assert.Equal(SerialParity.Odd, channel.PortSettings.Parity);
+        Assert.Equal(SerialStopBits.Two, channel.PortSettings.StopBits);
+        Assert.Equal(SerialHandshake.RequestToSend, channel.PortSettings.Handshake);
+        Assert.False(channel.PortSettings.RtsEnable);
+        Assert.False(channel.PortSettings.DtrEnable);
+    }
+
+    [Theory]
+    [InlineData("\"Enabled\"", true)]
+    [InlineData("\"Disabled\"", false)]
+    [InlineData("0", true)]
+    [InlineData("1", false)]
+    public void LegacyRtsSelectionMigratesAndRoundTrips(string legacy, bool expected)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "{\"PortName\":\"test\",\"RtsMode\":" + legacy + "}");
+            var loaded = TerminalConfiguration.Load(path);
+            Assert.Equal((bool?)expected, loaded.RtsEnable);
+            Assert.Equal(expected, loaded.CreatePortSettings().RtsEnable);
+            Assert.True(loaded.DtrEnable);
+            loaded.Save(path);
+            Assert.DoesNotContain("RtsMode", File.ReadAllText(path));
+            Assert.Equal((bool?)expected, TerminalConfiguration.Load(path).RtsEnable);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData("\"Toggle\"")]
+    [InlineData("2")]
+    public void LegacyToggleRequiresExplicitRtsChoice(string legacy)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "{\"PortName\":\"test\",\"BaudRate\":9600,\"RtsMode\":" + legacy + "}");
+            var loaded = TerminalConfiguration.Load(path);
+            Assert.Null(loaded.RtsEnable);
+            Assert.Equal(9600, loaded.BaudRate);
+            Assert.False(loaded.TryCreateChannelConfiguration(out _, out var error));
+            Assert.Contains("Legacy RTS Toggle", error);
+            loaded.Save(path);
+            Assert.Null(TerminalConfiguration.Load(path).RtsEnable);
+            loaded.RtsEnable = false;
+            Assert.True(loaded.TryCreateChannelConfiguration(out _, out error), error);
+        }
+        finally { File.Delete(path); }
+    }
+
     private static bool LayoutHasCheck(FrameLayout layout) => layout is FrameLayout.PC or FrameLayout.PEC or FrameLayout.SPC or FrameLayout.SPEC or FrameLayout.PCE;
 }

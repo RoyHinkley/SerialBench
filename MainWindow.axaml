@@ -41,15 +41,16 @@
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Connection" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" /><TextBlock x:Name="ConnectionStatus" Grid.Column="1" Text="Disconnected" VerticalAlignment="Center" Opacity="0.75" /></Grid>
                             <Border Classes="sectionRule"/>
-                            <Grid ColumnDefinitions="100,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="8">
+                            <Grid ColumnDefinitions="100,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="8">
                                 <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="1" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="2" Content="↻" Width="34" Click="RefreshPorts_Click" />
                                 <TextBlock Grid.Row="1" Text="Baud" VerticalAlignment="Center" /><ComboBox x:Name="BaudBox" Classes="connectionValue numericConnectionValue" Grid.Row="1" Grid.Column="1" SelectedItem="{Binding BaudRate, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="2" Text="Data bits" VerticalAlignment="Center" /><ComboBox x:Name="DataBitsBox" Classes="connectionValue numericConnectionValue" Grid.Row="2" Grid.Column="1" SelectedItem="{Binding DataBits, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="3" Text="Parity" VerticalAlignment="Center" /><ComboBox x:Name="ParityBox" Classes="connectionValue" Grid.Row="3" Grid.Column="1" SelectedItem="{Binding Parity, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="4" Text="Stop bits" VerticalAlignment="Center" /><ComboBox x:Name="StopBitsBox" Classes="connectionValue" Grid.Row="4" Grid.Column="1" SelectedItem="{Binding StopBits, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="5" Text="Handshake" VerticalAlignment="Center" /><ComboBox x:Name="HandshakeBox" Classes="connectionValue" Grid.Row="5" Grid.Column="1" SelectedItem="{Binding Handshake, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="6" Text="RTS" VerticalAlignment="Center" /><ComboBox x:Name="RtsBox" Classes="connectionValue" Grid.Row="6" Grid.Column="1" SelectedItem="{Binding RtsMode, Mode=TwoWay}" />
-                                <Button x:Name="ConnectButton" Grid.Row="7" Grid.Column="1" Content="Connect" Click="Connect_Click" HorizontalAlignment="Right" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" MinWidth="92" />
+                                <TextBlock Grid.Row="6" Text="RTS" VerticalAlignment="Center" /><CheckBox x:Name="RtsBox" Grid.Row="6" Grid.Column="1" Content="Enabled" IsChecked="{Binding RtsEnable, Mode=TwoWay}" ToolTip.Tip="RTS is controlled by hardware handshaking when RTS/CTS is selected." />
+                                <TextBlock Grid.Row="7" Text="DTR" VerticalAlignment="Center" /><CheckBox x:Name="DtrBox" Grid.Row="7" Grid.Column="1" Content="Enabled" IsChecked="{Binding DtrEnable, Mode=TwoWay}" />
+                                <Button x:Name="ConnectButton" Grid.Row="8" Grid.Column="1" Content="Connect" Click="Connect_Click" HorizontalAlignment="Right" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" MinWidth="92" />
                             </Grid>
                         </StackPanel>
                     </Border>

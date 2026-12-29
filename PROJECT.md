@@ -4,13 +4,13 @@
 
 ## Project boundary and working layout
 
-SerialBench is an interactive serial communications investigation/diagnostic application. `SerialCommunications` is the completed reusable communications foundation used by SerialBench and intended for automated consumers such as AeonHacs.
+SerialBench is an interactive serial communications investigation/diagnostic application. `SerialCommunications` is the reusable communications foundation. SerialBench is a new application developed directly against `SerialChannel`, and a practical application-development test bed for the library. Do not depend on the transitional HACS-owned `SerialDevice` adapter; it should ultimately be eliminated in HACS.
 
 For source development the repositories are expected to be sibling directories. `SerialBench.csproj` references `../SerialCommunications/SerialCommunications.csproj`, and `SerialBench.sln` includes that sibling project. SerialBench CI must likewise check out SerialCommunications as a sibling while this source-level reference remains in use.
 
 `SerialCommunications` owns faithful serial mechanisms: port configuration, transport lifecycle/recovery, connection intent/state, pacing, receive acquisition, framing/checking, byte-oriented delivery, diagnostics, telemetry, and reusable byte/check helpers. SerialBench owns interactive presentation, command entry/history, configuration editing, persistence/profiles, session-recording policy, diagnostic presentation/filtering, UX, and deployment behavior. Instrument consumers own command/response meaning.
 
-Keep connection intent, transport availability, and communications health independent. Do not add library features merely to make SerialBench convenient; a library change requires a demonstrated reusable communications requirement.
+Keep connection intent, transport availability, and communications health independent. Make direct use of `SerialChannel` straightforward; application difficulties that reveal reusable communications gaps should be corrected in the library, rather than duplicating its mechanisms in SerialBench. Keep application-specific policy and presentation here.
 
 ## Agreed design rules
 
@@ -28,9 +28,11 @@ Keep connection intent, transport availability, and communications health indepe
 - Configuration ownership is split by role: reusable library snapshots below, live editing/persistence/profiles/UI defaults in SerialBench.
 - Receive decoder/framer/pump/dispatch types remain implementation details. Message-check calculations remain reusable public mechanisms.
 
-## Current checkpoint: session store and scalable presentation
+## Current checkpoint: direct channel integration and scalable presentation
 
-Full framing support is complete and was locally verified with 22/22 tests green. Phase 1 now replaces unbounded `TextBox.Text +=` history with an append-only session journal plus bounded rendered views.
+Configuration now maps directly to the platform-neutral serial enums and explicit RTS/DTR settings; obsolete persisted RTS Toggle requires an explicit choice. The historical 22/22 local test result predates the recent library changes; current build and tests need validation. Phase 1 replaces unbounded `TextBox.Text +=` history with an append-only session journal plus bounded rendered views. The session store/projections are implemented but not yet connected to live MainWindow traffic.
+
+Use the channel's connection intent separately from availability; do not recreate the channel merely because Ready is false during recovery, which would also reset abandoned-session accounting. Revisit the existing TerminalSession forwarding layer: retain genuine application coordination/recording responsibilities, not a parallel communications abstraction. Use CommandAsync outcomes to distinguish rejected, written and failed/abandoned operations. For successful Tx records obtain actual framed evidence from the library: encoding uses the protocol snapshot at worker acceptance, so neither re-encoding from current settings nor parsing Trace is reliable. Design the reusable evidence contract in SerialCommunications before integrating live journal recording.
 
 ### Session file format
 
@@ -141,7 +143,7 @@ Validate self-contained Windows deployment on a clean machine and Linux deployme
 
 ## Related SerialCommunications work
 
-Treat `SerialCommunications` as complete for SerialBench development except where a demonstrated reusable requirement is found. Deferred library work is tracked there, including RTS Toggle/physical qualification, incomplete-frame timeout behavior, bounded-wait audit, and cleanup of receive-check diagnostics/API naming. In particular, future generic terminology should use check bytes/check code rather than CRC where the concept is not inherently CRC-specific.
+Treat `SerialCommunications` as the direct foundation, not a frozen dependency; use development of SerialBench to identify and correct demonstrated reusable requirements. Track those requirements and physical qualification in its PROJECT.md. RTS Toggle was permanently dropped, not deferred. Use generic check terminology where the concept is not inherently CRC-specific.
 
 Future asymmetric Tx/Rx framing may be useful for devices whose commands and responses differ. Do not implement it now, but keep the session taxonomy direction-neutral by retaining distinct Tx/Rx record types.
 
