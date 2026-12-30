@@ -49,10 +49,13 @@ public sealed class DiagnosticLog : IDisposable
     public string TimeStampFormat { get; set; } = "MM/dd/yyyy HH:mm:ss.fff\t";
     public string TimeStamp() => DateTime.Now.ToString(TimeStampFormat);
 
-    public void Record(string entry)
+    public void Record(string entry) => Record(DateTime.UtcNow, entry);
+
+    /// <summary>Records an entry using its observation time rather than callback delivery time.</summary>
+    public void Record(DateTime timestampUtc, string entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        Enqueue(TimeStamp() + entry + Environment.NewLine);
+        Enqueue(timestampUtc.ToLocalTime().ToString(TimeStampFormat) + entry + Environment.NewLine);
     }
 
     public void Write(string entry)

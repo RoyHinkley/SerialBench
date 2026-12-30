@@ -89,15 +89,16 @@ public sealed class TerminalSession : IDisposable
         serialChannel.Error -= SerialChannelError;
     }
 
-    private void SerialChannelTrace(string message, TraceFlags flags)
+    private void SerialChannelTrace(TraceRecord record)
     {
+        var flags = record.Flags;
         if (flags == TraceFlags.None ||
             ((flags & TraceFlags.Detail) != 0 && LogEverything) ||
             ((flags & TraceFlags.Noisy) != 0 && LogNoisy))
-            Log?.Record(message);
+            Log?.Record(record.TimestampUtc, record.ToString());
     }
 
-    private void SerialChannelError(string message) => Log?.Record(message);
+    private void SerialChannelError(TraceRecord record) => Log?.Record(record.TimestampUtc, record.ToString());
     private void SerialChannelConnected(object? sender, EventArgs e) => Dispatch(Connected, nameof(Connected));
     private void SerialChannelDisconnecting(object? sender, EventArgs e) => Dispatch(Disconnecting, nameof(Disconnecting));
 
