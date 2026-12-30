@@ -6,14 +6,14 @@ The application lets you configure the serial connection and framing/check rules
 
 ## What SerialBench can do
 
-- Configure port, baud rate, data bits, parity, stop bits, handshake, and RTS behavior.
+- Configure port, baud rate, data bits, parity, stop bits, handshake, RTS and DTR behavior.
 - Pace transmissions between messages or between individual bytes.
 - Receive messages using terminator-based or silence-based framing.
 - Configure CRC-16 handling and suppress messages that fail their configured CRC check.
 - Enter and display serial data without losing the distinction between text and arbitrary byte values.
 - Display RTS, CTS, DTR, DSR, DCD, and RI signal states.
 - Show ordinary communications separately from detailed transport diagnostics.
-- Maintain an automatic diagnostic session log.
+- Maintain an automatic append-only diagnostic session journal.
 - Recover automatically when a requested serial connection becomes temporarily unavailable.
 - Persist application/configuration settings between sessions.
 
@@ -25,7 +25,7 @@ SerialBench is deliberately protocol-neutral. It does not try to decide what a c
 
 Select the serial port and the device's baud rate, data bits, parity, stop bits, handshake, and RTS mode in the **Connection** section. Use the refresh button beside the port list after attaching or removing a USB serial adapter.
 
-The connection settings are locked while connected. Disconnect before changing them.
+The connection settings are locked while a connection is requested, including during automatic recovery. Disconnect before changing them.
 
 ### 2. Configure framing and timing
 
@@ -37,19 +37,47 @@ These settings describe transport/message mechanics; they do not encode the high
 
 ### 3. Connect and send data
 
-Click **Connect**, then enter a command in the **Send** field. Press **Enter** or click **Send** to transmit it. Up/Down recalls previously sent commands.
+Click **Connect**, then enter a command in the **Send** field. Press **Enter** or click **Send** to transmit it. Up/Down recalls previously accepted commands. Acceptance does not guarantee successful transmission; Trace records the outcome.
 
 SerialBench treats the communications boundary as bytes rather than assuming that every device speaks ordinary text. Literal text entry is ASCII; arbitrary byte values can be represented with escapes such as `\x03` or `\xE9`.
 
 ### 4. Inspect received data
 
-The **Communications** tab shows received messages in the selected display format. The received-data controls determine presentation and whether CRC bytes are shown. **Clear** clears the displayed history; it does not alter the serial device or connection.
+The **Communications** tab shows received payload bytes in Text or Bytes format. The check-failure indicator also reflects candidates suppressed from Received. Sending clears the indicator. The journal retains the history; switching the display format does not alter it.
 
 ### 5. Diagnose the link
 
-The **Transport Diagnostics** tab shows how traffic is transported and processed. Enable **Include detailed transport events** when investigating low-level behavior; ordinary use generally does not need the extra detail. **Log signals** includes signal-state changes in the diagnostic record.
+The **Trace** tab shows how traffic is transported and processed, including successfully written frames, recognized receive candidates, check/framing evidence, and diagnostic messages. **Include detailed transport events** and **Include signal changes** filter the display only; the journal retains all observations delivered to the recorder. Both tabs show bounded windows over the journal. Use Older, Newer and Latest to stage history outside the current window.
 
-The diagnostic log continues independently of whether detailed transport events are displayed. The log-file field shows the active log location.
+### 6. Manage session journals
+
+A new `.sbss` file is created at startup. **New** starts another journal; **Open** opens an existing journal for browsing and subsequent append. The Session field identifies the current file. Browsing an existing file does not by itself append records. Session files are not automatically deleted. A recording failure is displayed explicitly; subsequent sends are disabled until a working journal is opened.
+
+Records are flushed periodically (normally about one second) and on orderly shutdown. A machine failure can lose the final buffered interval. Session files preserve observation timestamps rather than UI delivery time, and chronological file order reflects application admission order, not an independently measured physical-wire timeline. Shutdown waits for pending library notifications within a bounded application-side budget; an incomplete drain is reported rather than claimed complete.
+
+## Session file format (1.0)
+
+All multibyte integers are little-endian. The file begins with ASCII `SBSS`, then one byte each for major (1) and minor (0).
+
+Every record begins with a 20-byte common header:
+
+| Field | Type |
+| --- | --- |
+| Record type (1 Tx, 2 Rx, 3 Diagnostic) | UInt8 |
+| Total record length (including header) | Int32 |
+| UTC DateTime ticks | Int64 |
+| TraceFlags | UInt8 |
+| Error indication (0 or 1) | UInt8 |
+| TraceCategory (255 for none) | UInt8 |
+| UTF-8 endpoint byte length | Int32 |
+
+The endpoint bytes follow the header. Then:
+
+- Tx: three Int32 lengths (prefix, payload, suffix), followed by those exact byte segments.
+- Rx: check validity (0 invalid, 1 valid, 2 not applicable), framing validity (0/1), delivery suppressed (0/1), each a UInt8; received check code, calculated residue and expected residue (three Int32 values, -1 absent); check-byte length (Int32); then the same three segment lengths and segment bytes as Tx, followed by exact check bytes.
+- Diagnostic: UTF-8 diagnostic text, length inferred from the total record length. Non-frame observations retain their rendered diagnostic and common metadata rather than a serialized library object.
+
+Concatenating prefix, payload and suffix reproduces the entire observed frame. Check bytes are also stored explicitly for interpretation independent of the current protocol. Unsupported versions and structural corruption are rejected without modifying the file. An obviously incomplete final append may be truncated to the last complete record. The indexes are rebuilt on opening and not stored in the file.
 
 ## Building from source
 

@@ -28,72 +28,19 @@ Keep connection intent, transport availability, and communications health indepe
 - Configuration ownership is split by role: reusable library snapshots below, live editing/persistence/profiles/UI defaults in SerialBench.
 - Receive decoder/framer/pump/dispatch types remain implementation details. Message-check calculations remain reusable public mechanisms.
 
-## Current checkpoint: direct channel integration and scalable presentation
+## Current checkpoint: live journal and hardware qualification
 
-Configuration now maps directly to the platform-neutral serial enums and explicit RTS/DTR settings; obsolete persisted RTS Toggle requires an explicit choice. The user confirmed a successful local build and 50/50 tests at `dc2815e`. Latest executable revision `04de72e` independently passed 50/50 tests in CI against the new transport diagnostics; local validation of that revision has not been reported. These are configuration, parser, session journal/projection/rendering/workspace tests, not live SerialChannel integration or GUI behavior tests. Phase 1 replaces unbounded `TextBox.Text +=` history with an append-only session journal plus bounded rendered views. The session store/projections are implemented but not yet connected to live MainWindow traffic.
+SerialBench connects directly to SerialChannel and retains one channel across explicit disconnect/reconnect and recovery, preserving abandoned-session accounting. Legacy RTS Toggle requires an explicit replacement choice. The library's optional `NotificationDeliveryCompleted` task permits a bounded application-side drain after channel disposal; the library itself never waits for arbitrary subscribers.
 
-Use the channel's connection intent separately from availability; do not recreate the channel merely because Ready is false during recovery, which would also reset abandoned-session accounting. Revisit the existing TerminalSession forwarding layer: retain genuine application coordination/recording responsibilities, not a parallel communications abstraction. Use CommandAsync outcomes to distinguish rejected, written and failed/abandoned operations. For successful Tx and recognized Rx records obtain actual framed evidence from the library: encoding uses the protocol snapshot at worker acceptance, so neither re-encoding from current settings nor parsing Trace is reliable. The library now delivers typed, source-timestamped TraceRecord observations through complementary Trace/Error events. TerminalSession temporarily renders those records using ToString; map TransmittedFrameTrace and ReceivedFrameTrace directly when wiring the journal. TransmissionResult serves command outcomes, not diagnosis.
+The unpublished 1.0 journal format was revised in place by agreement, with no migration of the provisional format. See README and SessionStore for the actual layout. Capture Trace and Error as complementary observations, once, with source timestamps, endpoint and flags. Tx/Rx use exact source-frame snapshots, not reparsed or reconstructed bytes; invalid/suppressed candidates are preserved. Other observations retain the library's rendered diagnostic and classification. Filters operate only on the view. No second diagnostic sink or independent Received history. Keep file access on one application owner (currently the UI context), away from library dispatchers. A recording failure stops admission and remains visible; opening the same failed journal or implicitly clearing a newly discovered failure is not recovery.
 
-### Diagnostic capture and presentation audit
-
-- Existing TerminalSession applies Detail/Noisy flags to both Trace and Error **before** DiagnosticLog records, so omitted material cannot be recovered; DiagnosticLog now uses the source timestamp for channel records. MainWindow appends unbounded text, uses a separate received list and duplicates receive-check text; SessionWorkspace/SessionRecorder/SessionProjections/SessionTextRenderer are implemented but not wired to live traffic. Replace that path rather than building another logging layer. Trace/Error should be complementary, captured in one ordered journal; preserve source timestamps and flags, record ordinary/detail/noisy diagnostics and filter the view rather than throwing away evidence. Map structured Tx and Rx directly to one record each; invalid receive candidates arrive once through Error, with framing/check validity and a Suppressed flag. Preserve them without silently displaying them as valid instrument responses. No parsing or re-encoding in the application. Transport-stage progress, serial-error notifications and quarantine operation/budget evidence are available; preserve them and distinguish observation of a timeout from attribution to a specific driver. Use SerialBench for ordinary hardware qualification once live capture is ready; do not require GUI completion for focused hardware tests.
-- The provisional 1.0 format below cannot retain every library observation: UInt8 prefix/suffix fields reject lengths >255 (including pre-start bytes), Rx stores CheckValid but not FramingValid, Diagnostic has no flags for retrospective filtering. Revisit the versioned format before live integration; propose Int32 segment lengths, explicit Rx framing validity, and diagnostic flags. Do not truncate evidence or silently reinterpret existing files; agree any version/compatibility changes.
-- SessionStore has a single stream cursor and indexes without synchronization; coordinate all reads/appends/open/close through one application owner, not concurrent UI/callback access. Its existing BeginRecord and ReadEvent flush every prior append, contrary to the planned buffered-tail policy; address before sustained live use. Report storage failures visibly, stop claiming a complete journal after a failed append, and don't silently continue on a corrupt tail. Existing text DiagnosticLog catches file failures and suppresses them.
-- Current shutdown detaches TerminalSession trace/error handlers before channel disposal and closes the log without waiting for already queued observations; this loses closing evidence. Arrange an orderly bounded application-side drain/final journal close, without making SerialChannel.Dispose wait for arbitrary subscribers. Existing unit suite has no live diagnostic-ingress/display or shutdown integration tests; add hardware-independent tests for mapping, filtering, evidence preservation and failure/closure behavior. The current renderer already converts structured message segments to readable hex and preserves diagnostic text; retain that straightforward presentation path.
-
-### Session file format
-
-The session file is an append-only journal. It is intended primarily to make arbitrarily long current activity manageable, but files may also be reopened and continued.
-
-Header, version 1.0:
-
-```text
-Offset  Size  Field
-0       4     ASCII "SBSS"
-4       1     MajorVersion = 1
-5       1     MinorVersion = 0
-```
-
-All multibyte integer fields are explicitly little-endian independent of host platform. The application targets .NET/Avalonia on Windows and Linux. Version bytes have major/minor compatibility semantics.
-
-Every record begins:
-
-```text
-RecordType       UInt8
-RecordLength     Int32   // total record length including RecordType
-TimestampUtc     Int64   // UTC DateTime ticks, 100 ns resolution
-```
-
-Record types are distinct even though Tx/Rx currently share framing configuration: `TxMessage`, `RxMessage`, and `Diagnostic`. Do not store event IDs/counters; chronological file order is the durable event identity.
-
-`TxMessage` fixed fields are `PrefixLength UInt8`, `PayloadLength Int32`, `SuffixLength UInt8`, followed by prefix, payload, suffix. Fixed size including common introduction is 19 bytes.
-
-`RxMessage` adds `CheckValid UInt8` before those lengths. Encoding is `0 = invalid`, `1 = valid`, `2 = ignore/not applicable`; thus ordinary false/true semantics mean problem/no problem. Fixed size is 20 bytes.
-
-`Diagnostic` is the 13-byte common introduction followed directly by UTF-8 text; `RecordLength` determines text length. No BOM is stored.
-
-Prefix means every wire byte before payload; suffix means every wire byte after payload. Thus the full wire message is exactly `prefix + payload + suffix`, without duplicate storage. Communications presents Rx payload only. Trace can reconstruct complete Tx/Rx wire evidence. With start layouts, pre-start bytes retained by the receive decoder naturally belong to the Rx prefix.
-
-Checks cover payload according to the protocol configuration, but the session record only needs the tri-state check result. Rich check-failure evidence belongs in Diagnostic records emitted by `SerialCommunications` before invalid-message suppression.
+**Next:** validate the live integration locally, then begin ordinary physical-port qualification. Check actual Tx/Rx wire evidence, framing/check failures and suppression, connection state/recovery and closing diagnostics, deliberate disconnect during unavailability, retrospective filtering, session switch/reopen, and recording-failure visibility. Windows Release CI passed 58/58 hardware-independent tests at `477c864`; local validation of this revision is unreported. These tests cover journal/application mechanisms, not GUI behavior or physical hardware. Do not require GUI completion for focused hardware tests. Preserve the FTDI close-hang investigation in SerialCommunications; identify the timed-out operation, not a presumed vendor/driver defect. Do not run the opt-in hang scenario automatically.
 
 ### Session indexing, recovery, and lifetime
 
-A forward scan rebuilds disposable indexes:
+The journal is authoritative; rebuild disposable indexes (all events, non-suppressed Rx, filtered Trace) on open. No persisted event IDs, Tx secondary index, per-record checksum, error correction or resynchronization search. Only an obviously incomplete final append may be truncated; preserve structural corruption for possible recovery. No separate historical/read-only mode or Close operation is required. New/Open select the current writable journal; browsing alone does not append. Do not prune session files automatically.
 
-```text
-eventOffsets[]       // file offset of every record
-rxMessageEvents[]    // event ordinal for every RxMessage
-```
-
-Trace indexes through `eventOffsets`. Received indexes through `rxMessageEvents -> event ordinal -> eventOffsets`. No Tx secondary index is required.
-
-Validation is deliberately modest. Require a defined record type, a record length at least large enough for that type, component lengths exactly consistent with the record length for message records, and enough bytes for the complete record. No per-record checksum, error correction, or resynchronization search is required.
-
-An obviously incomplete final record at EOF is presumed to be an interrupted append and may be truncated automatically to the last complete record. A structurally corrupt record that is not merely an incomplete final append must not cause automatic destruction of the remaining file; stop normal scanning and preserve the file for possible recovery. A recovery facility is not presently required.
-
-One `SessionStore` owns the current file and is always the current writable journal. Startup creates a new session. `File > New` closes the current session and creates another. `File > Open` closes the current session and makes the selected existing file the current session. Merely browsing an opened file writes nothing; subsequent recordable activity simply appends to that file. A separate historical/read-only application mode is unnecessary. `File > Close` is semantically equivalent to New and need not exist separately.
-
-The store uses buffered writes and periodic ordinary flushes, nominally about one second, plus orderly flush on close/shutdown. Do not force durable physical-media flush for every record. Losing the final short interval to machine failure is acceptable. Newly appended records remain available in a small record-oriented in-memory pending tail until flushed, so live UI reads do not force a disk flush merely for read-after-write coherence.
+Ordinary buffered flushes about once per second and at orderly shutdown are sufficient; do not force physical-media flush for each record or flush simply to make pending records readable. Losing the final short interval to machine failure is acceptable.
 
 ### Communications and Trace semantics
 
@@ -106,6 +53,8 @@ Both views are projections of one chronological session sequence; neither owns h
 Normal displayed timestamps use `HH:mm:ss.fff`; the journal retains full 100 ns UTC tick precision.
 
 ### Bounded presentation windows
+
+Live views stage bounded windows and expose provisional Older/Newer/Latest controls. Replace these with seamless local scrolling and exact refresh anchoring after manual GUI validation; do not regard the current approximation as final UX. Verify visible-position preservation when following stops, filter/format/wrap changes and window refills. Measure capture backlog, UI latency and large-file behavior before tuning or introducing further machinery.
 
 The session journal, not the Avalonia TextBox, owns history. Each view keeps only a bounded record buffer behind the scenes and renders that relatively small buffer to a string assigned to an ordinary TextBox.
 
@@ -125,11 +74,11 @@ The separate operator-controlled data log remains a live receive sink, not a ses
 
 ### Communications UX decisions queued behind the scalable path
 
-- Remove old Reset and Clear Communications/Trace semantics; session history is authoritative. Command history gets its own clear operation.
-- Command history default depth is 100 and bounded/configurable; exact recall/edit/replay state-machine behavior remains to be designed deliberately.
+- Session history is authoritative; do not restore old Reset/Clear Communications/Trace semantics. Command history gets its own clear operation.
+- Command history is currently capped at 100; make depth configurable and define exact recall/edit/replay behavior.
 - Remove the old permanent CRC/check result field. Hovering the Send textbox should show the check bytes that would be generated for the current payload/configuration, in wire order as space-separated hex.
-- Received gets a red check-failure indicator only when the attempted response fails its check; sending clears the prior warning. It must work even when invalid payload delivery is suppressed.
-- Keep gross connection/channel state visible during ordinary Communications use; exact placement remains open.
+- Verify the live check-failure indicator (including suppressed candidates) and clearing on send. Do not infer instrument response association from timing alone.
+- Keep gross connection/channel state visible during ordinary Communications use; verify the current intent/availability presentation.
 - Drop predecessor counters from Communications. Channel telemetry may later appear as optional statistics with independent reset.
 
 ## Planned later work
