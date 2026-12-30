@@ -242,7 +242,9 @@ public sealed partial class MainWindow : Window
             RtsSignal.Fill = CtsSignal.Fill = DtrSignal.Fill = DsrSignal.Fill = DcdSignal.Fill = RiSignal.Fill = unknown;
             return;
         }
-        SetLed(RtsSignal, s.Rts, active, inactive); SetLed(CtsSignal, s.Cts, active, inactive); SetLed(DtrSignal, s.Dtr, active, inactive);
+        if (s.Rts is { } rts) SetLed(RtsSignal, rts, active, inactive);
+        else RtsSignal.Fill = unknown;
+        SetLed(CtsSignal, s.Cts, active, inactive); SetLed(DtrSignal, s.Dtr, active, inactive);
         SetLed(DsrSignal, s.Dsr, active, inactive); SetLed(DcdSignal, s.Dcd, active, inactive); SetLed(RiSignal, s.Ring, active, inactive);
     }
     private void Configuration_PropertyChanged(object? sender, PropertyChangedEventArgs e)
