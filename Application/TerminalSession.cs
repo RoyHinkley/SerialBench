@@ -98,7 +98,7 @@ public sealed class TerminalSession : IDisposable
             Log?.Record(record.TimestampUtc, record.ToString());
     }
 
-    private void SerialChannelError(TraceRecord record) => Log?.Record(record.TimestampUtc, record.ToString());
+    private void SerialChannelError(TraceRecord record) => SerialChannelTrace(record);
     private void SerialChannelConnected(object? sender, EventArgs e) => Dispatch(Connected, nameof(Connected));
     private void SerialChannelDisconnecting(object? sender, EventArgs e) => Dispatch(Disconnecting, nameof(Disconnecting));
 
