@@ -26,11 +26,16 @@ public sealed class SessionWorkspace : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var fullPath = System.IO.Path.GetFullPath(path ?? throw new ArgumentNullException(nameof(path)));
-        if (string.Equals(fullPath, Path, StringComparison.OrdinalIgnoreCase)) return;
+        if (string.Equals(fullPath, Path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            if (store.IsFaulted) throw new IOException("Choose a different file after a journal write failure.");
+            return;
+        }
 
         // Open first so a bad/corrupt replacement cannot destroy the usable current workspace.
         var replacement = new SessionStore(fullPath);
-        store.Dispose();
+        try { store.Dispose(); }
+        catch { replacement.Dispose(); throw; }
         store = replacement;
         Path = fullPath;
         Received = new ReceivedSessionProjection(store);

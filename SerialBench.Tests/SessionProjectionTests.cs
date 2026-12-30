@@ -1,3 +1,4 @@
+using SerialCommunications.Serial;
 using SerialBench.Application;
 
 namespace SerialBench.Tests;
@@ -65,6 +66,31 @@ public sealed class SessionProjectionTests
             Assert.True(projection.TryAppendTail(ordinal, record));
             Assert.Single(projection.Records);
             Assert.Contains("live", projection.Render());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void FilteredProjectionIndexesOnlyVisibleEventsWithoutDroppingEvidence()
+    {
+        var path = TempPath();
+        try
+        {
+            using var store = new SessionStore(path);
+            store.AppendDiagnostic(DateTime.UnixEpoch, "normal");
+            for (var i = 0; i < 1100; i++)
+                store.Append(new DiagnosticSessionRecord(DateTime.UnixEpoch, "detail") { Flags = TraceFlags.Detail });
+            store.Append(new DiagnosticSessionRecord(DateTime.UnixEpoch, "noisy") { Flags = TraceFlags.Noisy });
+            var projection = new TraceSessionProjection(store);
+            projection.SetFilter(false, false);
+            Assert.Equal(1, projection.Count);
+            projection.ShowTail(1);
+            Assert.Contains("normal", projection.Render());
+            projection.SetFilter(false, true);
+            Assert.Equal(2, projection.Count);
+            projection.ShowTail(2);
+            Assert.Contains("noisy", projection.Render());
+            Assert.Equal(1102, store.EventCount);
         }
         finally { File.Delete(path); }
     }

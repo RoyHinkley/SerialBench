@@ -1,3 +1,4 @@
+using SerialCommunications.Serial;
 using System.Text;
 
 namespace SerialBench.Application;
@@ -17,8 +18,8 @@ public static class SessionTextRenderer
         var timestamp = record.TimestampUtc.ToLocalTime().ToString("HH:mm:ss.fff");
         return record switch
         {
-            TxSessionRecord tx => $"{timestamp}  TX  {FormatMessage(tx.Prefix, tx.Payload, tx.Suffix)}",
-            RxSessionRecord rx => $"{timestamp}  RX  {FormatMessage(rx.Prefix, rx.Payload, rx.Suffix)}{FormatCheckValidity(rx.CheckValidity)}",
+            TxSessionRecord tx => $"{timestamp}  TX  {FormatMessage(tx.Prefix, tx.Payload, tx.Suffix)}{FormatEndpoint(tx)}",
+            RxSessionRecord rx => $"{timestamp}  RX  {FormatMessage(rx.Prefix, rx.Payload, rx.Suffix)}{FormatReceiveEvidence(rx)}{FormatEndpoint(rx)}",
             DiagnosticSessionRecord diagnostic => $"{timestamp}  {diagnostic.Text}",
             _ => throw new ArgumentOutOfRangeException(nameof(record)),
         };
@@ -29,8 +30,31 @@ public static class SessionTextRenderer
         string.Join(Environment.NewLine, records.Select(record => RenderReceived(record, format)));
 
     /// <summary>Renders a bounded Trace window as one TextBox body.</summary>
-    public static string RenderTraceWindow(IEnumerable<SessionRecord> records) =>
-        string.Join(Environment.NewLine, records.Select(RenderTrace));
+    public static string RenderTraceWindow(IEnumerable<SessionRecord> records, bool includeDetail = true, bool includeNoisy = true) =>
+        string.Join(Environment.NewLine, records.Where(record => Included(record, includeDetail, includeNoisy)).Select(RenderTrace));
+
+    public static bool Included(SessionRecord record, bool includeDetail, bool includeNoisy) =>
+        record.Flags == TraceFlags.None ||
+        (includeDetail && (record.Flags & TraceFlags.Detail) != 0) ||
+        (includeNoisy && (record.Flags & TraceFlags.Noisy) != 0);
+
+    private static string FormatEndpoint(SessionRecord record) =>
+        string.IsNullOrEmpty(record.EndpointName) ? string.Empty : $"  @{record.EndpointName}";
+
+    private static string FormatReceiveEvidence(RxSessionRecord rx)
+    {
+        var text = (rx.FramingValid ? string.Empty : "  FRAMING INVALID") + FormatCheckValidity(rx.CheckValidity);
+        if (rx.CheckBytes.Length != 0)
+            text += $"  C[{FormatHex(rx.CheckBytes)}]";
+        if (rx.CheckValidity == SessionCheckValidity.Invalid)
+        {
+            if (rx.ReceivedCheckCode is { } code) text += $" received={code:X4}";
+            if (rx.CalculatedResidue is { } calculated) text += $" residue={calculated:X4}";
+            if (rx.ExpectedResidue is { } expected) text += $" expected={expected:X4}";
+        }
+        if (rx.Suppressed) text += "  DELIVERY SUPPRESSED";
+        return text;
+    }
 
     private static string FormatMessage(byte[] prefix, byte[] payload, byte[] suffix)
     {

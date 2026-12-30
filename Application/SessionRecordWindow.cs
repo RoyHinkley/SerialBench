@@ -70,6 +70,12 @@ public sealed class SessionRecordWindow<T>
         }
         if (ordinal != EndOrdinal) return false;
         records.Add(record);
+        if (records.Count > SessionPresentationLimits.MaximumRecords)
+        {
+            var remove = records.Count - SessionPresentationLimits.NominalRecords;
+            records.RemoveRange(0, remove);
+            StartOrdinal += remove;
+        }
         return true;
     }
 

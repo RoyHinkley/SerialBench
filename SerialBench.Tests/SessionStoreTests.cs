@@ -64,12 +64,13 @@ public sealed class SessionStoreTests
             }
             var bytes = File.ReadAllBytes(path);
             Assert.Equal((byte)SessionRecordType.TxMessage, bytes[6]);
-            Assert.Equal([0x17, 0x00, 0x00, 0x00], bytes[7..11]);
+            Assert.Equal([0x24, 0x00, 0x00, 0x00], bytes[7..11]);
             Assert.Equal([0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01], bytes[11..19]);
-            Assert.Equal(0x01, bytes[19]);
-            Assert.Equal([0x02, 0x00, 0x00, 0x00], bytes[20..24]);
-            Assert.Equal(0x01, bytes[24]);
-            Assert.Equal([0xA1, 0xB1, 0xB2, 0xC1], bytes[25..29]);
+            Assert.Equal([0, 0, 255, 0, 0, 0, 0], bytes[19..26]);
+            Assert.Equal([1, 0, 0, 0], bytes[26..30]);
+            Assert.Equal([2, 0, 0, 0], bytes[30..34]);
+            Assert.Equal([1, 0, 0, 0], bytes[34..38]);
+            Assert.Equal([0xA1, 0xB1, 0xB2, 0xC1], bytes[38..42]);
         }
         finally { File.Delete(path); }
     }
@@ -116,14 +117,18 @@ public sealed class SessionStoreTests
             using (var writer = new BinaryWriter(append, Encoding.UTF8))
             {
                 writer.Write((byte)SessionRecordType.TxMessage);
-                writer.Write(19);
+                writer.Write(32);
                 writer.Write(timestamp.Ticks);
-                writer.Write((byte)1);
+                writer.Write(new byte[] { 0, 0, 255 });
+                writer.Write(0); // endpoint length
+                writer.Write(1);
                 writer.Write(100);
-                writer.Write((byte)0);
+                writer.Write(0);
                 writer.Write((byte)SessionRecordType.Diagnostic); // evidence beyond the corrupt record must survive
-                writer.Write(13);
+                writer.Write(20);
                 writer.Write(timestamp.Ticks);
+                writer.Write(new byte[] { 0, 0, 255 });
+                writer.Write(0);
             }
             var corruptLength = new FileInfo(path).Length;
             Assert.Throws<InvalidDataException>(() => new SessionStore(path));
@@ -144,6 +149,43 @@ public sealed class SessionStoreTests
             using var store = new SessionStore(path);
             Assert.Throws<ArgumentException>(() => store.AppendDiagnostic(DateTime.Now, "local"));
             Assert.Throws<ArgumentOutOfRangeException>(() => store.AppendRxMessage(DateTime.UtcNow, (SessionCheckValidity)99, [], [], []));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void UnsupportedVersionIsRejectedWithoutModifyingBytes()
+    {
+        var path = TempPath();
+        try
+        {
+            byte[] original = [0x53, 0x42, 0x53, 0x53, 2, 0, 3, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            File.WriteAllBytes(path, original);
+            Assert.Throws<InvalidDataException>(() => new SessionStore(path));
+            Assert.Equal(original, File.ReadAllBytes(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void PendingTailSupportsReadAfterWriteWithoutFlushingPreviousRecords()
+    {
+        var path = TempPath();
+        try
+        {
+            using var store = new SessionStore(path);
+            store.AppendDiagnostic(DateTime.UnixEpoch, "first");
+            store.Flush();
+            long persisted = new FileInfo(path).Length;
+            store.AppendDiagnostic(DateTime.UnixEpoch, "second");
+            store.AppendTxMessage(DateTime.UnixEpoch, [], [0x42], []);
+            Assert.Equal("first", Assert.IsType<DiagnosticSessionRecord>(store.ReadEvent(0)).Text);
+            Assert.Equal("second", Assert.IsType<DiagnosticSessionRecord>(store.ReadEvent(1)).Text);
+            Assert.Equal(new byte[] { 0x42 }, Assert.IsType<TxSessionRecord>(store.ReadEvent(2)).Payload);
+            Assert.Equal(persisted, new FileInfo(path).Length);
+            store.Flush();
+            Assert.True(new FileInfo(path).Length > persisted);
+            Assert.Equal("second", Assert.IsType<DiagnosticSessionRecord>(store.ReadEvent(1)).Text);
         }
         finally { File.Delete(path); }
     }

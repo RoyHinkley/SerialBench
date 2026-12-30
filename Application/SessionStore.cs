@@ -1,154 +1,241 @@
 using System.Text;
+using SerialCommunications.Serial;
 
 namespace SerialBench.Application;
 
 /// <summary>Identifies the physical record types stored in a SerialBench session file.</summary>
-public enum SessionRecordType : byte
+public enum SessionRecordType : byte { TxMessage = 1, RxMessage = 2, Diagnostic = 3 }
+
+/// <summary>Describes the receive check result recorded with an Rx candidate.</summary>
+public enum SessionCheckValidity : byte { Invalid = 0, Valid = 1, Ignore = 2 }
+
+/// <summary>One immutable-by-convention snapshot of a journal observation.</summary>
+public abstract record SessionRecord(SessionRecordType Type, DateTime TimestampUtc)
 {
-    TxMessage = 1,
-    RxMessage = 2,
-    Diagnostic = 3,
+    public string EndpointName { get; init; } = string.Empty;
+    public TraceFlags Flags { get; init; }
+    public bool IsError { get; init; }
+    public TraceCategory? Category { get; init; }
 }
 
-/// <summary>Describes the receive check result recorded with an Rx message.</summary>
-public enum SessionCheckValidity : byte
-{
-    Invalid = 0,
-    Valid = 1,
-    Ignore = 2,
-}
-
-/// <summary>Base type for records read from a <see cref="SessionStore"/>.</summary>
-public abstract record SessionRecord(SessionRecordType Type, DateTime TimestampUtc);
-
-/// <summary>A transmitted message, decomposed into framing prefix, payload, and suffix.</summary>
+/// <summary>A transmitted frame decomposed into exact framing prefix, payload, and suffix.</summary>
 public sealed record TxSessionRecord(DateTime TimestampUtc, byte[] Prefix, byte[] Payload, byte[] Suffix)
     : SessionRecord(SessionRecordType.TxMessage, TimestampUtc);
 
-/// <summary>A received message, decomposed into framing prefix, payload, and suffix.</summary>
+/// <summary>A recognized receive candidate, including candidates suppressed from application delivery.</summary>
 public sealed record RxSessionRecord(DateTime TimestampUtc, SessionCheckValidity CheckValidity, byte[] Prefix, byte[] Payload, byte[] Suffix)
-    : SessionRecord(SessionRecordType.RxMessage, TimestampUtc);
+    : SessionRecord(SessionRecordType.RxMessage, TimestampUtc)
+{
+    public bool FramingValid { get; init; } = true;
+    public bool Suppressed { get; init; }
+    public byte[] CheckBytes { get; init; } = [];
+    public int? ReceivedCheckCode { get; init; }
+    public ushort? CalculatedResidue { get; init; }
+    public ushort? ExpectedResidue { get; init; }
+}
 
-/// <summary>A diagnostic message recorded exactly as supplied.</summary>
+/// <summary>A diagnostic observation rendered as text, with its original classification and timestamp.</summary>
 public sealed record DiagnosticSessionRecord(DateTime TimestampUtc, string Text)
     : SessionRecord(SessionRecordType.Diagnostic, TimestampUtc);
 
-/// <summary>
-/// Append-only SerialBench session store. The on-disk format is explicitly little-endian. An
-/// obviously incomplete final append is discarded; structural corruption is reported without
-/// modifying the file.
-/// </summary>
+/// <summary>Single-owner append-only session store with a record-oriented in-memory pending tail.</summary>
+/// <remarks>Version 1.0 is explicitly little-endian. Unsupported files are not modified. An obviously
+/// incomplete final append is discarded; structural corruption is reported without modifying the file.
+/// Flush writes the pending tail; reading a staged record does not require a disk flush.
+/// After a write/flush failure no further record may be appended to this store.</remarks>
 public sealed class SessionStore : IDisposable
 {
     private static readonly byte[] Magic = "SBSS"u8.ToArray();
-    private const byte MajorVersion = 1;
-    private const byte MinorVersion = 0;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private const byte MajorVersion = 1, MinorVersion = 0;
     private const int FileHeaderLength = 6;
-    private const int CommonRecordLength = 13;
-    private const int TxFixedLength = 19;
-    private const int RxFixedLength = 20;
+    // Type, total length, UTC ticks, flags, severity, category (255 = application), endpoint length.
+    private const int CommonRecordLength = 20;
+    private const int TxFixedLength = CommonRecordLength + 12;
+    // Three validity/suppression bytes, three optional Int32 values (-1 = absent),
+    // check-byte length, and three segment lengths.
+    private const int RxFixedLength = CommonRecordLength + 3 + 12 + 4 + 12;
+    private const int PendingByteLimit = 1024 * 1024;
+    private const byte NoCategory = 255;
 
     private readonly FileStream stream;
     private readonly BinaryReader reader;
-    private readonly BinaryWriter writer;
+    private readonly MemoryStream pending = new();
+    private readonly BinaryReader pendingReader;
+    private readonly BinaryWriter pendingWriter;
     private readonly List<long> eventOffsets = [];
     private readonly List<int> rxMessageEvents = [];
-    private bool disposed;
+    // Three filtered projections; the unfiltered projection uses eventOffsets directly.
+    private readonly List<int> ordinaryEvents = [], detailedEvents = [], noisyEvents = [];
+    private long flushedEnd;
+    private bool disposed, faulted;
 
     public IReadOnlyList<long> EventOffsets => eventOffsets;
+    /// <summary>Event ordinals of recognized Rx candidates not suppressed from application delivery.</summary>
     public IReadOnlyList<int> RxMessageEvents => rxMessageEvents;
     public int EventCount => eventOffsets.Count;
     public int RxMessageCount => rxMessageEvents.Count;
+    public bool IsFaulted => faulted;
+    internal long PendingBytes => pending.Length;
 
-    /// <summary>Opens an existing session or creates a new version 1.0 session.</summary>
     public SessionStore(string path)
     {
-        stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read,
-            bufferSize: 64 * 1024, FileOptions.SequentialScan);
-        reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-        writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
-
+        // Buffered reads make scanning large histories practical. Appends use explicit-offset
+        // writes from our pending buffer, so Dispose cannot retry a failed buffered write.
+        stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, bufferSize: 64 * 1024);
+        reader = new BinaryReader(stream, Utf8, leaveOpen: true);
+        pendingReader = new BinaryReader(pending, Utf8, leaveOpen: true);
+        pendingWriter = new BinaryWriter(pending, Utf8, leaveOpen: true);
         try
         {
             if (stream.Length == 0)
             {
-                WriteFileHeader();
-                writer.Flush();
+                stream.Write(Magic);
+                stream.WriteByte(MajorVersion);
+                stream.WriteByte(MinorVersion);
+                stream.Flush();
             }
             else ReadFileHeader();
-
             ScanAndRecover();
+            flushedEnd = stream.Length;
         }
         catch
         {
-            writer.Dispose();
-            reader.Dispose();
-            stream.Dispose();
+            DisposeResources();
             throw;
         }
     }
 
-    public int AppendTxMessage(DateTime timestampUtc, ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> suffix)
+    public int AppendTxMessage(DateTime timestampUtc, ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> suffix) =>
+        Append(new TxSessionRecord(timestampUtc, prefix.ToArray(), payload.ToArray(), suffix.ToArray()));
+
+    public int AppendRxMessage(DateTime timestampUtc, SessionCheckValidity checkValidity, ReadOnlySpan<byte> prefix,
+        ReadOnlySpan<byte> payload, ReadOnlySpan<byte> suffix) =>
+        Append(new RxSessionRecord(timestampUtc, checkValidity, prefix.ToArray(), payload.ToArray(), suffix.ToArray()));
+
+    public int AppendDiagnostic(DateTime timestampUtc, string text) => Append(new DiagnosticSessionRecord(timestampUtc, text));
+
+    /// <summary>Encodes the supplied snapshot before exposing the event ordinal or index.</summary>
+    public int Append(SessionRecord record)
     {
-        ValidateTimestamp(timestampUtc);
-        ValidateSegments(prefix, payload, suffix);
-        var recordLength = checked(TxFixedLength + prefix.Length + payload.Length + suffix.Length);
-        var eventOrdinal = BeginRecord(SessionRecordType.TxMessage, recordLength, timestampUtc);
-        writer.Write((byte)prefix.Length);
-        writer.Write(payload.Length);
-        writer.Write((byte)suffix.Length);
-        writer.Write(prefix);
-        writer.Write(payload);
-        writer.Write(suffix);
-        return eventOrdinal;
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (faulted) throw new IOException("The session journal has a previous write failure; further appends are disabled.");
+        ArgumentNullException.ThrowIfNull(record);
+        ValidateTimestamp(record.TimestampUtc);
+        ValidateMetadata(record.Flags, record.Category);
+        var endpoint = Utf8.GetBytes(record.EndpointName);
+        var textBytes = record is DiagnosticSessionRecord diagnostic ? Utf8.GetBytes(diagnostic.Text) : null;
+        int recordLength = record switch
+        {
+            TxSessionRecord tx => checked(TxFixedLength + endpoint.Length + tx.Prefix.Length + tx.Payload.Length + tx.Suffix.Length),
+            RxSessionRecord rx => checked(RxFixedLength + endpoint.Length + rx.Prefix.Length + rx.Payload.Length + rx.Suffix.Length + rx.CheckBytes.Length),
+            DiagnosticSessionRecord => checked(CommonRecordLength + endpoint.Length + textBytes!.Length),
+            _ => throw new ArgumentOutOfRangeException(nameof(record))
+        };
+        if (record.Type != (record switch { TxSessionRecord => SessionRecordType.TxMessage, RxSessionRecord => SessionRecordType.RxMessage, _ => SessionRecordType.Diagnostic }))
+            throw new ArgumentException("Record type does not match its evidence.", nameof(record));
+        if (record is RxSessionRecord candidate)
+        {
+            if (!IsValidCheckValidity(candidate.CheckValidity)) throw new ArgumentOutOfRangeException(nameof(record));
+            if (candidate.ReceivedCheckCode is < 0) throw new ArgumentOutOfRangeException(nameof(record));
+        }
+
+        if (pending.Length > 0 && pending.Length + recordLength > PendingByteLimit) Flush();
+        var start = pending.Length;
+        pending.Position = start;
+        try
+        {
+            pendingWriter.Write((byte)record.Type);
+            pendingWriter.Write(recordLength);
+            pendingWriter.Write(record.TimestampUtc.Ticks);
+            pendingWriter.Write((byte)record.Flags);
+            pendingWriter.Write(record.IsError);
+            pendingWriter.Write(record.Category is { } category ? (byte)category : NoCategory);
+            pendingWriter.Write(endpoint.Length);
+            pendingWriter.Write(endpoint);
+            switch (record)
+            {
+                case TxSessionRecord tx:
+                    WriteSegments(tx.Prefix, tx.Payload, tx.Suffix);
+                    break;
+                case RxSessionRecord rx:
+                    pendingWriter.Write((byte)rx.CheckValidity);
+                    pendingWriter.Write(rx.FramingValid);
+                    pendingWriter.Write(rx.Suppressed);
+                    pendingWriter.Write(rx.ReceivedCheckCode ?? -1);
+                    pendingWriter.Write(rx.CalculatedResidue is { } calculated ? (int)calculated : -1);
+                    pendingWriter.Write(rx.ExpectedResidue is { } expected ? (int)expected : -1);
+                    pendingWriter.Write(rx.CheckBytes.Length);
+                    WriteSegments(rx.Prefix, rx.Payload, rx.Suffix);
+                    pendingWriter.Write(rx.CheckBytes);
+                    break;
+                case DiagnosticSessionRecord:
+                    pendingWriter.Write(textBytes!);
+                    break;
+            }
+        }
+        catch
+        {
+            pending.SetLength(start);
+            pending.Position = start;
+            faulted = true;
+            throw;
+        }
+
+        var ordinal = eventOffsets.Count;
+        Index(flushedEnd + start, record.Flags, record is RxSessionRecord { Suppressed: false });
+        if (pending.Length >= PendingByteLimit) Flush();
+        return ordinal;
     }
 
-    public int AppendRxMessage(DateTime timestampUtc, SessionCheckValidity checkValidity, ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> suffix)
+    private void Index(long offset, TraceFlags flags, bool received)
     {
-        ValidateTimestamp(timestampUtc);
-        ValidateCheckValidity(checkValidity);
-        ValidateSegments(prefix, payload, suffix);
-        var recordLength = checked(RxFixedLength + prefix.Length + payload.Length + suffix.Length);
-        var eventOrdinal = BeginRecord(SessionRecordType.RxMessage, recordLength, timestampUtc);
-        writer.Write((byte)checkValidity);
-        writer.Write((byte)prefix.Length);
-        writer.Write(payload.Length);
-        writer.Write((byte)suffix.Length);
-        writer.Write(prefix);
-        writer.Write(payload);
-        writer.Write(suffix);
-        rxMessageEvents.Add(eventOrdinal);
-        return eventOrdinal;
+        var ordinal = eventOffsets.Count;
+        eventOffsets.Add(offset);
+        if (received) rxMessageEvents.Add(ordinal);
+        if (flags == TraceFlags.None) ordinaryEvents.Add(ordinal);
+        if (flags == TraceFlags.None || (flags & TraceFlags.Detail) != 0) detailedEvents.Add(ordinal);
+        if (flags == TraceFlags.None || (flags & TraceFlags.Noisy) != 0) noisyEvents.Add(ordinal);
     }
 
-    public int AppendDiagnostic(DateTime timestampUtc, string text)
+    internal IReadOnlyList<int>? TraceIndex(bool includeDetail, bool includeNoisy) =>
+        includeDetail && includeNoisy ? null : includeDetail ? detailedEvents : includeNoisy ? noisyEvents : ordinaryEvents;
+
+    private void WriteSegments(byte[] prefix, byte[] payload, byte[] suffix)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        ValidateTimestamp(timestampUtc);
-        var bytes = Encoding.UTF8.GetBytes(text);
-        var recordLength = checked(CommonRecordLength + bytes.Length);
-        var eventOrdinal = BeginRecord(SessionRecordType.Diagnostic, recordLength, timestampUtc);
-        writer.Write(bytes);
-        return eventOrdinal;
+        pendingWriter.Write(prefix.Length);
+        pendingWriter.Write(payload.Length);
+        pendingWriter.Write(suffix.Length);
+        pendingWriter.Write(prefix);
+        pendingWriter.Write(payload);
+        pendingWriter.Write(suffix);
     }
 
     public SessionRecord ReadEvent(int eventOrdinal)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if ((uint)eventOrdinal >= (uint)eventOffsets.Count) throw new ArgumentOutOfRangeException(nameof(eventOrdinal));
-
-        writer.Flush();
-        stream.Position = eventOffsets[eventOrdinal];
-        var type = (SessionRecordType)reader.ReadByte();
-        var recordLength = reader.ReadInt32();
-        var timestamp = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
-        return type switch
+        var offset = eventOffsets[eventOrdinal];
+        var input = offset >= flushedEnd ? pendingReader : reader;
+        input.BaseStream.Position = offset >= flushedEnd ? offset - flushedEnd : offset;
+        var type = (SessionRecordType)input.ReadByte();
+        var length = input.ReadInt32();
+        var timestamp = new DateTime(input.ReadInt64(), DateTimeKind.Utc);
+        var flags = (TraceFlags)input.ReadByte();
+        var isError = input.ReadBoolean();
+        var category = input.ReadByte();
+        var endpointLength = input.ReadInt32();
+        var endpoint = Utf8.GetString(ReadBytes(input, endpointLength));
+        SessionRecord record = type switch
         {
-            SessionRecordType.TxMessage => ReadTx(timestamp),
-            SessionRecordType.RxMessage => ReadRx(timestamp),
-            SessionRecordType.Diagnostic => ReadDiagnostic(timestamp, recordLength),
-            _ => throw new InvalidDataException($"Invalid session record type {(byte)type}.")
+            SessionRecordType.TxMessage => ReadTx(input, timestamp),
+            SessionRecordType.RxMessage => ReadRx(input, timestamp),
+            SessionRecordType.Diagnostic => new DiagnosticSessionRecord(timestamp,
+                Utf8.GetString(ReadBytes(input, length - CommonRecordLength - endpointLength))),
+            _ => throw new InvalidDataException("Invalid session record type.")
         };
+        return record with { EndpointName = endpoint, Flags = flags, IsError = isError,
+            Category = category == NoCategory ? null : (TraceCategory)category };
     }
 
     public RxSessionRecord ReadRxMessage(int rxMessageOrdinal)
@@ -160,97 +247,96 @@ public sealed class SessionStore : IDisposable
     public void Flush()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        writer.Flush();
+        if (faulted) throw new IOException("The session journal has a previous write failure.");
+        if (pending.Length == 0) return;
+        try
+        {
+            RandomAccess.Write(stream.SafeFileHandle, pending.GetBuffer().AsSpan(0, checked((int)pending.Length)), flushedEnd);
+            stream.Flush();
+            flushedEnd += pending.Length;
+            pending.SetLength(0);
+            pending.Position = 0;
+            // Do not retain an exceptional one-off huge frame's backing array indefinitely.
+            if (pending.Capacity > PendingByteLimit * 2) pending.Capacity = PendingByteLimit;
+        }
+        catch { faulted = true; throw; }
     }
 
     public void FlushToDisk()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        writer.Flush();
-        stream.Flush(flushToDisk: true);
-    }
-
-    private int BeginRecord(SessionRecordType type, int recordLength, DateTime timestampUtc)
-    {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        writer.Flush();
-        stream.Position = stream.Length;
-        var eventOrdinal = eventOffsets.Count;
-        eventOffsets.Add(stream.Position);
-        writer.Write((byte)type);
-        writer.Write(recordLength);
-        writer.Write(timestampUtc.Ticks);
-        return eventOrdinal;
-    }
-
-    private void WriteFileHeader()
-    {
-        writer.Write(Magic);
-        writer.Write(MajorVersion);
-        writer.Write(MinorVersion);
+        Flush();
+        try { stream.Flush(flushToDisk: true); }
+        catch { faulted = true; throw; }
     }
 
     private void ReadFileHeader()
     {
         if (stream.Length < FileHeaderLength) throw new InvalidDataException("Incomplete SerialBench session header.");
         stream.Position = 0;
-        var magic = reader.ReadBytes(Magic.Length);
-        if (!magic.AsSpan().SequenceEqual(Magic)) throw new InvalidDataException("Not a SerialBench session file.");
+        if (!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic)) throw new InvalidDataException("Not a SerialBench session file.");
         var major = reader.ReadByte();
         var minor = reader.ReadByte();
         if (major != MajorVersion || minor > MinorVersion)
-            throw new InvalidDataException($"Unsupported SerialBench session format {major}.{minor}.");
+            throw new InvalidDataException($"Unsupported SerialBench session format {major}.{minor}; file left unchanged.");
     }
 
     private void ScanAndRecover()
     {
         var offset = (long)FileHeaderLength;
-        while (offset < stream.Length)
+        var fileLength = stream.Length;
+        while (offset < fileLength)
         {
-            var remaining = stream.Length - offset;
-            if (remaining < CommonRecordLength)
-            {
-                TruncateIncompleteTail(offset);
-                return;
-            }
-
+            var remaining = fileLength - offset;
+            if (remaining < CommonRecordLength) { TruncateIncompleteTail(offset); return; }
             stream.Position = offset;
-            var typeValue = reader.ReadByte();
-            if (!Enum.IsDefined(typeof(SessionRecordType), typeValue)) ThrowCorrupt(offset, "invalid record type");
-            var type = (SessionRecordType)typeValue;
-            var recordLength = reader.ReadInt32();
-            var minimumLength = MinimumLength(type);
-            if (recordLength < minimumLength) ThrowCorrupt(offset, "record length is smaller than its fixed fields");
-
-            if (recordLength > remaining)
+            var type = (SessionRecordType)reader.ReadByte();
+            if (!Enum.IsDefined(type)) ThrowCorrupt(offset, "invalid record type");
+            var length = reader.ReadInt32();
+            var minimum = MinimumLength(type);
+            if (length < minimum) ThrowCorrupt(offset, "record length is smaller than its fixed fields");
+            var ticks = reader.ReadInt64();
+            if (ticks < 0 || ticks > DateTime.MaxValue.Ticks) ThrowCorrupt(offset, "invalid UTC timestamp");
+            var flags = (TraceFlags)reader.ReadByte();
+            var severity = reader.ReadByte();
+            var category = reader.ReadByte();
+            int endpointLength = reader.ReadInt32();
+            if (!ValidFlags(flags) || severity > 1 ||
+                (category != NoCategory && !Enum.IsDefined((TraceCategory)category)) ||
+                endpointLength < 0 || (long)minimum + endpointLength > length)
+                ThrowCorrupt(offset, "invalid metadata");
+            if ((long)minimum + endpointLength > remaining) { TruncateIncompleteTail(offset); return; }
+            // Validate the fixed structure before deciding that a short final record is an interrupted
+            // append rather than a corrupt length. Never allocate based on untrusted field lengths here.
+            stream.Position += endpointLength;
+            bool suppressed = false;
+            if (type != SessionRecordType.Diagnostic)
             {
-                if (IsPlausibleIncompleteTail(type, recordLength, remaining))
+                var checkLength = 0;
+                if (type == SessionRecordType.RxMessage)
                 {
-                    TruncateIncompleteTail(offset);
-                    return;
+                    var validity = (SessionCheckValidity)reader.ReadByte();
+                    var framing = reader.ReadByte();
+                    var suppress = reader.ReadByte();
+                    var received = reader.ReadInt32();
+                    var calculated = reader.ReadInt32();
+                    var expected = reader.ReadInt32();
+                    checkLength = reader.ReadInt32();
+                    if (!IsValidCheckValidity(validity) || framing > 1 || suppress > 1 || received < -1 ||
+                        calculated is < -1 or > ushort.MaxValue || expected is < -1 or > ushort.MaxValue || checkLength < 0)
+                        ThrowCorrupt(offset, "invalid receive evidence");
+                    suppressed = suppress == 1;
                 }
-                ThrowCorrupt(offset, "record length is inconsistent with the available record fields");
+                var prefix = reader.ReadInt32();
+                var payload = reader.ReadInt32();
+                var suffix = reader.ReadInt32();
+                if (prefix < 0 || payload < 0 || suffix < 0 ||
+                    (long)minimum + endpointLength + prefix + payload + suffix + checkLength != length)
+                    ThrowCorrupt(offset, "inconsistent segment lengths");
             }
-
-            _ = reader.ReadInt64();
-            if (!ValidateRecordStructure(type, recordLength)) ThrowCorrupt(offset, "record fields are structurally inconsistent");
-
-            var eventOrdinal = eventOffsets.Count;
-            eventOffsets.Add(offset);
-            if (type == SessionRecordType.RxMessage) rxMessageEvents.Add(eventOrdinal);
-            offset += recordLength;
+            if (length > remaining) { TruncateIncompleteTail(offset); return; }
+            Index(offset, flags, type == SessionRecordType.RxMessage && !suppressed);
+            offset += length;
         }
-
-        stream.Position = stream.Length;
-    }
-
-    private bool IsPlausibleIncompleteTail(SessionRecordType type, int recordLength, long remaining)
-    {
-        if (type == SessionRecordType.Diagnostic) return true;
-        var fixedLength = MinimumLength(type);
-        if (remaining < fixedLength) return true;
-        _ = reader.ReadInt64();
-        return ValidateRecordStructure(type, recordLength);
     }
 
     private void TruncateIncompleteTail(long validEnd)
@@ -270,45 +356,44 @@ public sealed class SessionStore : IDisposable
     private static void ThrowCorrupt(long offset, string reason) =>
         throw new InvalidDataException($"SerialBench session is corrupt at byte offset {offset}: {reason}.");
 
-    private bool ValidateRecordStructure(SessionRecordType type, int recordLength)
+    private static (byte[] Prefix, byte[] Payload, byte[] Suffix) ReadSegments(BinaryReader input)
     {
-        if (type == SessionRecordType.Diagnostic) return true;
-        if (type == SessionRecordType.RxMessage)
+        var prefix = input.ReadInt32();
+        var payload = input.ReadInt32();
+        var suffix = input.ReadInt32();
+        return (ReadBytes(input, prefix), ReadBytes(input, payload), ReadBytes(input, suffix));
+    }
+
+    private static TxSessionRecord ReadTx(BinaryReader input, DateTime timestamp)
+    {
+        var segments = ReadSegments(input);
+        return new TxSessionRecord(timestamp, segments.Prefix, segments.Payload, segments.Suffix);
+    }
+
+    private static RxSessionRecord ReadRx(BinaryReader input, DateTime timestamp)
+    {
+        var validity = (SessionCheckValidity)input.ReadByte();
+        var framing = input.ReadBoolean();
+        var suppressed = input.ReadBoolean();
+        var received = input.ReadInt32();
+        var calculated = input.ReadInt32();
+        var expected = input.ReadInt32();
+        var checkLength = input.ReadInt32();
+        var segments = ReadSegments(input);
+        return new RxSessionRecord(timestamp, validity, segments.Prefix, segments.Payload, segments.Suffix)
         {
-            var checkValidity = (SessionCheckValidity)reader.ReadByte();
-            if (!IsValidCheckValidity(checkValidity)) return false;
-        }
-        var prefixLength = reader.ReadByte();
-        var payloadLength = reader.ReadInt32();
-        var suffixLength = reader.ReadByte();
-        if (payloadLength < 0) return false;
-        var fixedLength = type == SessionRecordType.TxMessage ? TxFixedLength : RxFixedLength;
-        return (long)fixedLength + prefixLength + payloadLength + suffixLength == recordLength;
+            FramingValid = framing,
+            Suppressed = suppressed,
+            ReceivedCheckCode = received < 0 ? null : received,
+            CalculatedResidue = calculated < 0 ? null : (ushort)calculated,
+            ExpectedResidue = expected < 0 ? null : (ushort)expected,
+            CheckBytes = ReadBytes(input, checkLength),
+        };
     }
 
-    private TxSessionRecord ReadTx(DateTime timestamp)
+    private static byte[] ReadBytes(BinaryReader input, int count)
     {
-        var prefixLength = reader.ReadByte();
-        var payloadLength = reader.ReadInt32();
-        var suffixLength = reader.ReadByte();
-        return new TxSessionRecord(timestamp, ReadBytes(prefixLength), ReadBytes(payloadLength), ReadBytes(suffixLength));
-    }
-
-    private RxSessionRecord ReadRx(DateTime timestamp)
-    {
-        var checkValidity = (SessionCheckValidity)reader.ReadByte();
-        var prefixLength = reader.ReadByte();
-        var payloadLength = reader.ReadInt32();
-        var suffixLength = reader.ReadByte();
-        return new RxSessionRecord(timestamp, checkValidity, ReadBytes(prefixLength), ReadBytes(payloadLength), ReadBytes(suffixLength));
-    }
-
-    private DiagnosticSessionRecord ReadDiagnostic(DateTime timestamp, int recordLength) =>
-        new(timestamp, Encoding.UTF8.GetString(ReadBytes(recordLength - CommonRecordLength)));
-
-    private byte[] ReadBytes(int count)
-    {
-        var bytes = reader.ReadBytes(count);
+        var bytes = input.ReadBytes(count);
         if (bytes.Length != count) throw new EndOfStreamException();
         return bytes;
     }
@@ -319,27 +404,27 @@ public sealed class SessionStore : IDisposable
             throw new ArgumentException("Session timestamps must be UTC DateTime values.", nameof(timestampUtc));
     }
 
-    private static void ValidateSegments(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> suffix)
+    private static bool ValidFlags(TraceFlags flags) => (flags & ~(TraceFlags.Detail | TraceFlags.Noisy)) == 0;
+    private static void ValidateMetadata(TraceFlags flags, TraceCategory? category)
     {
-        if (prefix.Length > byte.MaxValue) throw new ArgumentOutOfRangeException(nameof(prefix), "Prefix length cannot exceed 255 bytes.");
-        if (suffix.Length > byte.MaxValue) throw new ArgumentOutOfRangeException(nameof(suffix), "Suffix length cannot exceed 255 bytes.");
-        _ = checked(TxFixedLength + prefix.Length + payload.Length + suffix.Length);
+        if (!ValidFlags(flags)) throw new ArgumentOutOfRangeException(nameof(flags));
+        if (category is { } value && !Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(category));
     }
-
-    private static void ValidateCheckValidity(SessionCheckValidity value)
-    {
-        if (!IsValidCheckValidity(value)) throw new ArgumentOutOfRangeException(nameof(value));
-    }
-
     private static bool IsValidCheckValidity(SessionCheckValidity value) =>
         value is SessionCheckValidity.Invalid or SessionCheckValidity.Valid or SessionCheckValidity.Ignore;
 
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true;
-        writer.Flush();
-        writer.Dispose();
+        try { if (!faulted) Flush(); }
+        finally { disposed = true; DisposeResources(); }
+    }
+
+    private void DisposeResources()
+    {
+        pendingWriter.Dispose();
+        pendingReader.Dispose();
+        pending.Dispose();
         reader.Dispose();
         stream.Dispose();
     }
