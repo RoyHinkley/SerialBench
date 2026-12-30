@@ -91,9 +91,16 @@ public sealed class SessionJournalCapture : IDisposable
         if (Failure is not null && string.Equals(System.IO.Path.GetFullPath(path), Workspace.Path,
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new IOException("Choose a new journal after recording has failed.");
-        // Only this owner ever removes records. Producers added after this snapshot remain queued.
-        Drain(PendingCount);
-        if (Failure is null) Flush();
+        if (Failure is null)
+        {
+            // Only this owner ever removes records. Producers added after this snapshot remain queued.
+            Drain(PendingCount);
+            Flush();
+            // Do not let a switch implicitly acknowledge a newly discovered recording failure.
+            // Leave the failed journal selected; the operator can explicitly choose another file.
+            if (Failure is { } failure)
+                throw new IOException($"Recording failed before switching sessions: {failure.Message}", failure);
+        }
         Workspace.Open(path);
         Failure = null;
         lock (ingressGate) accepting = true;

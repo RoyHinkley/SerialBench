@@ -105,5 +105,40 @@ public sealed class SessionCaptureTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SwitchingCannotHideNewlyDiscoveredRecordingFailure(bool samePath)
+    {
+        var first = TempPath();
+        var second = TempPath();
+        try
+        {
+            using (var journal = new SessionJournalCapture(first))
+            {
+                journal.EnqueueDiagnostic("valid before failure");
+                journal.Enqueue(new TraceRecord(DateTime.Now, "TEST", TraceFlags.None, false,
+                    new TraceText(TraceCategory.Transport, "invalid timestamp")));
+                var failure = Assert.Throws<IOException>(() => journal.Open(samePath ? first : second));
+                Assert.Same(journal.Failure, failure.InnerException);
+                Assert.Equal(first, journal.Workspace.Path);
+                Assert.False(File.Exists(second));
+                Assert.False(journal.EnqueueDiagnostic("must not admit after failure"));
+                Assert.Throws<IOException>(() => journal.Open(first));
+
+                journal.Open(second);
+                Assert.Null(journal.Failure);
+                Assert.True(journal.EnqueueDiagnostic("new recording"));
+            }
+            using var left = new SessionStore(first);
+            using var right = new SessionStore(second);
+            Assert.Equal(1, left.EventCount);
+            Assert.Equal("valid before failure", Assert.IsType<DiagnosticSessionRecord>(left.ReadEvent(0)).Text);
+            Assert.Equal(1, right.EventCount);
+            Assert.Equal("new recording", Assert.IsType<DiagnosticSessionRecord>(right.ReadEvent(0)).Text);
+        }
+        finally { File.Delete(first); File.Delete(second); }
+    }
+
     private static string TempPath() => Path.Combine(Path.GetTempPath(), $"SerialBench-{Guid.NewGuid():N}.sbss");
 }
