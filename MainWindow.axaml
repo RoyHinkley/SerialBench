@@ -55,10 +55,10 @@
                         </StackPanel>
                     </Border>
                     <Border Padding="12" BorderThickness="1" CornerRadius="4">
-                        <StackPanel Spacing="8"><TextBlock Text="Received display" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/><ComboBox x:Name="ReceivedFormatBox" SelectedItem="{Binding ReceivedDataFormat, Mode=TwoWay}" /><CheckBox Content="Show CRC bytes" IsChecked="{Binding ShowCrcBytes, Mode=TwoWay}" /><CheckBox Content="Suppress messages with CRC errors" IsChecked="{Binding SuppressCrcErrors, Mode=TwoWay}" /></StackPanel>
+                        <StackPanel Spacing="8"><TextBlock Text="Received display" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/><ComboBox x:Name="ReceivedFormatBox" SelectedItem="{Binding ReceivedDataFormat, Mode=TwoWay}" /><CheckBox Content="Suppress messages with CRC errors" IsChecked="{Binding SuppressCrcErrors, Mode=TwoWay}" /></StackPanel>
                     </Border>
                     <Border Padding="12" BorderThickness="1" CornerRadius="4">
-                        <StackPanel Spacing="8"><TextBlock Text="Diagnostic logging" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/><CheckBox Content="Include detailed transport events" IsChecked="{Binding IncludeDetailedTransportEvents, Mode=TwoWay}" /><CheckBox Content="Log signals" IsChecked="{Binding LogSignals, Mode=TwoWay}" /><TextBlock Text="The automatic session log continues even when detailed events are disabled." TextWrapping="Wrap" Opacity="0.65" /></StackPanel>
+                        <StackPanel Spacing="8"><TextBlock Text="Trace display" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/><CheckBox Content="Include detailed transport events" IsChecked="{Binding IncludeDetailedTransportEvents, Mode=TwoWay}" /><CheckBox Content="Include signal changes" IsChecked="{Binding LogSignals, Mode=TwoWay}" /><TextBlock Text="All events are recorded; these options filter the Trace view." TextWrapping="Wrap" Opacity="0.65" /></StackPanel>
                     </Border>
                     <Border Padding="12" BorderThickness="1" CornerRadius="4">
                         <StackPanel Spacing="8">
@@ -100,18 +100,20 @@
                 <TabItem Header="Communications">
                     <Grid Margin="10" RowDefinitions="Auto,*" RowSpacing="12">
                         <Grid RowDefinitions="Auto,Auto" RowSpacing="6"><TextBlock Text="Send" FontSize="16" FontWeight="SemiBold" /><Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"><TextBox x:Name="CommandBox" PlaceholderText="Enter command" KeyDown="CommandBox_KeyDown" /><Button x:Name="SendButton" Classes="terminalAction" Grid.Column="1" Content="Send" Click="Send_Click" HorizontalAlignment="Right" /></Grid></Grid>
-                        <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="6"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="Received" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" /><Button Classes="terminalAction" Grid.Column="1" Content="Clear" Click="ClearReceived_Click" HorizontalAlignment="Right" /></Grid><TextBox x:Name="ReceivedBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas, monospace" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" /></Grid>
+                        <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="6"><Grid ColumnDefinitions="*,Auto"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Received" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" /><TextBlock x:Name="CheckFailure" Text="Check failed" Foreground="OrangeRed" IsVisible="False" VerticalAlignment="Center"/></StackPanel><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button Content="Older" Click="OlderReceived_Click"/><Button Content="Newer" Click="NewerReceived_Click"/><Button Content="Latest" Click="LatestReceived_Click"/></StackPanel></Grid><TextBox x:Name="ReceivedBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas, monospace" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" /></Grid>
                     </Grid>
                 </TabItem>
-                <TabItem Header="Transport Diagnostics">
-                    <Grid Margin="10" RowDefinitions="Auto,Auto,*" RowSpacing="6">
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10"><StackPanel><TextBlock Text="Transport Diagnostics" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="Detailed record of how serial traffic was transported and processed" Opacity="0.65" /></StackPanel><CheckBox Grid.Column="1" Content="Word wrap" VerticalAlignment="Center" IsChecked="{Binding DiagnosticWordWrap, Mode=TwoWay}" /><Button Grid.Column="2" Content="Clear" Click="ClearDiagnostics_Click" VerticalAlignment="Center" /></Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="8"><TextBlock Text="Log" VerticalAlignment="Center" /><TextBox x:Name="LogFileBox" Grid.Column="1" IsReadOnly="True" /></Grid>
-                        <TextBox x:Name="DiagnosticsBox" Grid.Row="2" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Cascadia Mono, Consolas, monospace" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                <TabItem Header="Trace">
+                    <Grid Margin="10" RowDefinitions="Auto,*" RowSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10"><StackPanel><TextBlock Text="Trace" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="Detailed record of how serial traffic was transported and processed" Opacity="0.65" /></StackPanel><CheckBox Grid.Column="1" Content="Word wrap" VerticalAlignment="Center" IsChecked="{Binding DiagnosticWordWrap, Mode=TwoWay}" /><StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6"><Button Content="Older" Click="OlderTrace_Click"/><Button Content="Newer" Click="NewerTrace_Click"/><Button Content="Latest" Click="LatestTrace_Click"/></StackPanel></Grid>
+                        <TextBox x:Name="DiagnosticsBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Cascadia Mono, Consolas, monospace" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
                     </Grid>
                 </TabItem>
             </TabControl>
         </Grid>
-        <TextBlock Grid.Row="1" Text="Enter sends. Up/Down recalls sent commands. Connection settings are locked while connected." Opacity="0.6" />
+        <StackPanel Grid.Row="1" Spacing="4">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8"><TextBlock Text="Session" VerticalAlignment="Center"/><TextBox x:Name="LogFileBox" Grid.Column="1" IsReadOnly="True"/><Button Grid.Column="2" Content="New" Click="NewJournal_Click"/><Button Grid.Column="3" Content="Open…" Click="OpenJournal_Click"/></Grid>
+            <TextBlock x:Name="JournalStatus" Foreground="OrangeRed" TextWrapping="Wrap"/>
+        </StackPanel>
     </Grid>
 </Window>

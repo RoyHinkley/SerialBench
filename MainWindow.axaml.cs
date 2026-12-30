@@ -6,9 +6,10 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using SerialBench.Application;
-using SerialBench.Diagnostics;
 using SerialCommunications.Serial;
 
 namespace SerialBench;
@@ -18,13 +19,14 @@ public sealed partial class MainWindow : Window
     private const string ApplicationTitle = "Serial Port Terminal";
     private readonly AppSettings settings = AppSettings.Load();
     private readonly TerminalConfiguration configuration = TerminalConfiguration.LoadLast();
-    private readonly DiagnosticLog log = new();
-    private readonly TerminalSession session = new();
+    private readonly DispatcherTimer journalTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly List<string> commandHistory = [];
-    private readonly List<ReceivedData> receivedData = [];
-    private readonly object receivedDataLock = new();
-    private readonly DateTime sessionStarted = DateTime.Now;
+    private SessionJournalCapture? journal;
+    private SerialChannel? channel;
+    private bool connectionOperation, closing, allowClose;
+    private long lastFlush = Environment.TickCount64;
     private int commandHistoryIndex;
+    private DateTime lastSendUtc;
 
     public MainWindow()
     {
@@ -33,68 +35,202 @@ public sealed partial class MainWindow : Window
         ParityBox.ItemsSource = Enum.GetValues<SerialParity>(); DataBitsBox.ItemsSource = new[] { 5, 6, 7, 8 }; StopBitsBox.ItemsSource = new[] { SerialStopBits.One, SerialStopBits.OnePointFive, SerialStopBits.Two };
         HandshakeBox.ItemsSource = Enum.GetValues<SerialHandshake>(); ReceivedFormatBox.ItemsSource = new[] { ReceivedDataFormat.Text, ReceivedDataFormat.Bytes };
         FrameLayoutBox.ItemsSource = Enum.GetValues<FrameLayout>(); CheckKindBox.ItemsSource = Enum.GetValues<MessageCheckKind>();
-        configuration.PropertyChanged += Configuration_PropertyChanged; configuration.Changed += Configuration_Changed; log.EntryRecorded += AppendDiagnostic;
-        session.Log = log; session.DataReceived += ReceivedDataReceived; session.Connected += (_, _) => PostConnectionState(); session.Disconnecting += (_, _) => PostConnectionState(false);
-        RefreshPorts(); ApplyDiagnosticWordWrap(); UpdateConnectionState(false); UpdateSignalDisplay(null); UpdateLogFileDisplay(); Closed += MainWindow_Closed;
+        configuration.PropertyChanged += Configuration_PropertyChanged;
+        configuration.Changed += Configuration_Changed;
+        RefreshPorts(); ApplyDiagnosticWordWrap(); UpdateSignalDisplay(null);
+        NewJournal();
+        UpdateConnectionState();
+        journalTimer.Tick += (_, _) => DrainJournal();
+        journalTimer.Start();
+        Closing += MainWindow_Closing;
     }
     private void RefreshPorts_Click(object? sender, RoutedEventArgs eventArgs) => RefreshPorts();
     private void RefreshPorts() { var ports = SerialPort.GetPortNames().OrderBy(PortSortKey).ThenBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray(); PortBox.ItemsSource = ports; if (string.IsNullOrWhiteSpace(configuration.PortName)) configuration.PortName = ports.FirstOrDefault(); }
     private static int PortSortKey(string p) => p.StartsWith("COM", StringComparison.OrdinalIgnoreCase) && int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue;
-    private void Connect_Click(object? sender, RoutedEventArgs eventArgs)
+    private async void Connect_Click(object? sender, RoutedEventArgs eventArgs)
     {
-        if (session.Ready) { session.Disconnect(); UpdateConnectionState(false); UpdateSignalDisplay(null); return; }
-        if (!configuration.TryCreateChannelConfiguration(out var channelConfiguration, out var configurationError)) { AppendDiagnostic(configurationError!); return; }
-        EnsureSessionLog(); log.Record($"Connection configuration: {configuration.Describe()}"); session.SerialChannel?.Dispose();
-        var channel = new SerialChannel(channelConfiguration!);
-        channel.SignalsChanged += SignalsChanged; session.SerialChannel = channel;
-        session.LogEverything = configuration.IncludeDetailedTransportEvents; session.LogNoisy = configuration.LogSignals;
-        if (!session.Connect()) log.Record($"Unable to connect to {channelConfiguration!.PortSettings.PortName}."); UpdateConnectionState(session.Ready); if (!session.Ready) UpdateSignalDisplay(null);
+        if (closing || connectionOperation) return;
+        if (channel?.ConnectionRequested != true)
+        {
+            if (journal is null || journal.Failure is not null) return;
+            if (!configuration.TryCreateChannelConfiguration(out var cfg, out var error))
+            {
+                journal.EnqueueDiagnostic(error!, true); return;
+            }
+            journal.EnqueueDiagnostic($"Connection configuration: {configuration.Describe()}");
+            if (channel is null)
+            {
+                channel = new SerialChannel(cfg!);
+                channel.Trace += CaptureTrace;
+                channel.Error += CaptureTrace;
+                channel.SignalsChanged += SignalsChanged;
+            }
+            else
+            {
+                channel.PortSettings = cfg!.PortSettings;
+                ApplyTimingConfiguration();
+                channel.StageProtocolSettings(cfg.ProtocolSettings);
+            }
+        }
+        var current = channel!;
+        connectionOperation = true;
+        UpdateConnectionState();
+        try
+        {
+            if (current.ConnectionRequested) await Task.Run(current.Disconnect);
+            else await Task.Run(current.Connect);
+        }
+        catch (Exception e) { journal?.EnqueueDiagnostic($"Connection operation failed: {e}", true); }
+        finally { connectionOperation = false; UpdateConnectionState(); }
     }
-    private void EnsureSessionLog()
+
+    // These callbacks are deliberately independent of the UI and file I/O.
+    private void CaptureTrace(TraceRecord record) => journal?.Enqueue(record);
+    private void NewJournal()
     {
-        if (log.FileName is not null) return; var directory = settings.ResolvedLogFolder; Directory.CreateDirectory(directory); log.FileName = Path.Combine(directory, $"{settings.LogFilePrefix}{sessionStarted:yyyy-MM-dd_HHmmss}.log");
-        ApplyLogRetention(directory); UpdateLogFileDisplay(); log.Record($"Diagnostic session started. Log: {log.FileName}"); log.Record($"Initial configuration: {configuration.Describe()}");
+        try { OpenJournal(SessionWorkspace.CreateAutomaticPath(settings.ResolvedLogFolder, DateTime.Now)); }
+        catch (Exception e) { ShowJournalStatus($"Cannot create session: {e.Message}"); }
     }
-    private void ApplyLogRetention(string directory)
+    private void OpenJournal(string path)
     {
-        var current = log.FileName; var logs = Directory.EnumerateFiles(directory, settings.LogFilePrefix + "*.log", SearchOption.TopDirectoryOnly).Where(p => !string.Equals(Path.GetFullPath(p), current, StringComparison.OrdinalIgnoreCase)).OrderByDescending(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var oldLog in logs.Skip(Math.Max(0, settings.LogFilesToKeep - 1))) try { File.Delete(oldLog); } catch { }
+        if (journal is null) journal = new SessionJournalCapture(path);
+        else journal.Open(path);
+        journal.Workspace.Recorder.EventAppended -= JournalEventAppended;
+        journal.Workspace.Recorder.EventAppended += JournalEventAppended;
+        CheckFailure.IsVisible = false;
+        LogFileBox.Text = journal.Workspace.Path;
+        ApplyTraceFilter();
+        ShowLatest(true);
+        ShowLatest(false);
+        ShowJournalStatus(null);
+        UpdateConnectionState();
     }
-    private void UpdateLogFileDisplay() { if (LogFileBox is not null) LogFileBox.Text = log.FileName is null ? "(starts on first connection attempt)" : Path.GetFileName(log.FileName); }
+    private void JournalEventAppended(int ordinal, SessionRecord record)
+    {
+        if (record is RxSessionRecord { CheckValidity: SessionCheckValidity.Invalid } rx && rx.TimestampUtc >= lastSendUtc)
+            CheckFailure.IsVisible = true;
+    }
+    private void NewJournal_Click(object? sender, RoutedEventArgs e) { if (!closing) NewJournal(); }
+    private async void OpenJournal_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing) return;
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open SerialBench session",
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("SerialBench sessions") { Patterns = ["*.sbss"] }]
+            });
+            if (!closing && files.Count != 0 && files[0].TryGetLocalPath() is { } path)
+                OpenJournal(path);
+        }
+        catch (Exception ex) { ShowJournalStatus($"Cannot open session: {ex.Message}"); }
+    }
+    private void ShowJournalStatus(string? message) =>
+        JournalStatus.Text = message ?? string.Empty;
+
+    private void DrainJournal()
+    {
+        UpdateConnectionState();
+        if (journal is not { } capture) return;
+        var workspace = capture.Workspace;
+        var followReceived = AtTail(ReceivedBox, workspace.Received.EndOrdinal, workspace.Received.Count);
+        var followTrace = AtTail(DiagnosticsBox, workspace.Trace.EndOrdinal, workspace.Trace.Count);
+        var rxCount = workspace.Received.Count;
+        var traceCount = workspace.Trace.Count;
+        capture.Drain(512);
+        var now = Environment.TickCount64;
+        if (now - lastFlush >= 1000)
+        {
+            capture.Flush();
+            lastFlush = now;
+        }
+        if (capture.Failure is { } failure)
+            ShowJournalStatus($"Session recording FAILED: {failure.Message}. Create or open another session before continuing.");
+        try
+        {
+            if (followReceived && rxCount != workspace.Received.Count) ShowLatest(true);
+            if (followTrace && traceCount != workspace.Trace.Count) ShowLatest(false);
+        }
+        catch (Exception ex) { ShowJournalStatus($"Cannot read session: {ex.Message}"); }
+    }
+
+    private static bool AtTail(TextBox box, int end, int count)
+    {
+        if (end != count) return false;
+        if (string.IsNullOrEmpty(box.Text)) return true;
+        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        return scroll is null || scroll.Viewport.Height <= 0
+            ? box.CaretIndex == box.Text.Length
+            : scroll.Offset.Y + scroll.Viewport.Height >= scroll.Extent.Height - 1;
+    }
+    private void ShowLatest(bool received)
+    {
+        if (journal is not { } current) return;
+        if (received) current.Workspace.Received.ShowTail(20);
+        else current.Workspace.Trace.ShowTail(20);
+        RenderWindow(received, true);
+    }
+    private void RenderWindow(bool received, bool end)
+    {
+        if (journal is not { } current) return;
+        var box = received ? ReceivedBox : DiagnosticsBox;
+        box.Text = received ? current.Workspace.Received.Render(configuration.ReceivedDataFormat) : current.Workspace.Trace.Render();
+        box.CaretIndex = end ? box.Text?.Length ?? 0 : 0;
+    }
+    // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
+    private void Browse(bool received, int direction)
+    {
+        if (journal is not { } current) return;
+        try
+        {
+            if (direction == 0) { ShowLatest(received); return; }
+            var workspace = current.Workspace;
+            var start = received ? workspace.Received.StartOrdinal : workspace.Trace.StartOrdinal;
+            var end = received ? workspace.Received.EndOrdinal : workspace.Trace.EndOrdinal;
+            var count = received ? workspace.Received.Count : workspace.Trace.Count;
+            if (count == 0 || (direction < 0 ? start == 0 : end == count)) return;
+            var target = direction < 0 ? start - 1 : end;
+            if (received) workspace.Received.EnsureVisibleRange(target, target);
+            else workspace.Trace.EnsureVisibleRange(target, target);
+            RenderWindow(received, direction > 0);
+        }
+        catch (Exception e) { ShowJournalStatus($"Cannot read session: {e.Message}"); }
+    }
+    private void OlderReceived_Click(object? sender, RoutedEventArgs e) => Browse(true, -1);
+    private void NewerReceived_Click(object? sender, RoutedEventArgs e) => Browse(true, 1);
+    private void LatestReceived_Click(object? sender, RoutedEventArgs e) => Browse(true, 0);
+    private void OlderTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, -1);
+    private void NewerTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 1);
+    private void LatestTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 0);
+    private void ApplyTraceFilter()
+    {
+        if (journal is not { } current) return;
+        current.Workspace.Trace.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
+        ShowLatest(false);
+    }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
     private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
     private bool RecallCommand(int direction) { if (commandHistory.Count == 0) return false; commandHistoryIndex = Math.Clamp(commandHistoryIndex + direction, 0, commandHistory.Count); CommandBox.Text = commandHistoryIndex == commandHistory.Count ? string.Empty : commandHistory[commandHistoryIndex]; CommandBox.CaretIndex = CommandBox.Text?.Length ?? 0; return true; }
     private void SendCommand()
     {
-        var expression = CommandBox.Text ?? string.Empty; if (expression.Length == 0) return;
-        if (!ByteExpression.TryParse(expression, out var bytes, out var parseError)) { EnsureSessionLog(); log.Record($"Send rejected: {parseError}"); return; }
-        if (!session.Ready) { EnsureSessionLog(); log.Record($"Send rejected: no device connected. Expression: \"{expression}\""); return; }
-        if (session.Send(bytes)) { commandHistory.Add(expression); commandHistoryIndex = commandHistory.Count; CommandBox.SelectAll(); }
-    }
-    private void ReceivedDataReceived(ReceivedData data) { lock (receivedDataLock) receivedData.Add(data); AppendReceived(FormatReceivedData(data)); }
-
-    private string FormatReceivedData(ReceivedData data)
-    {
-        var bytesMode = configuration.ReceivedDataFormat == ReceivedDataFormat.Bytes;
-        var payload = bytesMode ? BinaryDataFormatter.ToHexBytes(data.PayloadBytes.Span) : ByteExpression.Format(data.PayloadBytes.Span);
-        var result = payload;
-        if (configuration.ShowCrcBytes && !data.CheckBytes.IsEmpty)
+        if (closing || journal is null || journal.Failure is not null) return;
+        var expression = CommandBox.Text ?? string.Empty;
+        if (expression.Length == 0) return;
+        if (!ByteExpression.TryParse(expression, out var bytes, out var parseError))
+        { journal.EnqueueDiagnostic($"Send rejected: {parseError}", true); return; }
+        if (channel is null) { journal.EnqueueDiagnostic("Send rejected: no connection requested.", true); return; }
+        lastSendUtc = DateTime.UtcNow;
+        CheckFailure.IsVisible = false;
+        if (channel.Command(bytes))
         {
-            var crc = bytesMode ? BinaryDataFormatter.ToHexBytes(data.CheckBytes.Span) : ByteExpression.Format(data.CheckBytes.Span);
-            result += (result.Length == 0 ? string.Empty : " ") + crc;
+            commandHistory.Add(expression);
+            if (commandHistory.Count > 100) commandHistory.RemoveAt(0);
+            commandHistoryIndex = commandHistory.Count; CommandBox.SelectAll();
         }
-        if (data.CheckValid == false)
-        {
-            var received = data.ReceivedCheckCode is int r ? $"0x{r:X4}" : "unknown";
-            var residue = data.CalculatedResidue is ushort c ? $"0x{c:X4}" : "unknown";
-            var expected = data.ExpectedResidue is ushort e ? $"0x{e:X4}" : "unknown";
-            result += $"  [CRC ERROR: received {received}, residue {residue}, expected {expected}]";
-        }
-        return result;
     }
-
-    private void RerenderReceivedData() { ReceivedData[] snapshot; lock (receivedDataLock) snapshot = receivedData.ToArray(); var rendered = string.Join(Environment.NewLine, snapshot.Select(FormatReceivedData)); Dispatcher.UIThread.Post(() => { ReceivedBox.Text = rendered; ReceivedBox.CaretIndex = ReceivedBox.Text?.Length ?? 0; }); }
-    private void SignalsChanged(SerialSignalState state) => Dispatcher.UIThread.Post(() => UpdateSignalDisplay(state));
+    private void SignalsChanged(SerialSignalState state) => Dispatcher.UIThread.Post(() => { if (!closing && channel?.Ready == true) UpdateSignalDisplay(state); });
     private void UpdateSignalDisplay(SerialSignalState? state)
     {
         var unknown = new SolidColorBrush(Color.Parse("#707070"));
@@ -112,11 +248,14 @@ public sealed partial class MainWindow : Window
     private void Configuration_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TerminalConfiguration.DiagnosticWordWrap)) Dispatcher.UIThread.Post(ApplyDiagnosticWordWrap);
-        else if (e.PropertyName == nameof(TerminalConfiguration.IncludeDetailedTransportEvents)) session.LogEverything = configuration.IncludeDetailedTransportEvents;
-        else if (e.PropertyName == nameof(TerminalConfiguration.LogSignals)) session.LogNoisy = configuration.LogSignals;
+        else if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)) ApplyTraceFilter();
         else if (IsTimingProperty(e.PropertyName)) ApplyTimingConfiguration();
         else if (IsProtocolProperty(e.PropertyName)) ApplyProtocolConfiguration();
-        else if (e.PropertyName is nameof(TerminalConfiguration.ReceivedDataFormat) or nameof(TerminalConfiguration.ShowCrcBytes)) RerenderReceivedData();
+        else if (e.PropertyName == nameof(TerminalConfiguration.ReceivedDataFormat))
+        {
+            if (journal is { } current)
+                RenderWindow(true, AtTail(ReceivedBox, current.Workspace.Received.EndOrdinal, current.Workspace.Received.Count));
+        }
     }
 
     private static bool IsTimingProperty(string? propertyName) => propertyName is
@@ -125,7 +264,7 @@ public sealed partial class MainWindow : Window
 
     private void ApplyTimingConfiguration()
     {
-        if (session.SerialChannel is not { } channel) return;
+        if (this.channel is not { } channel) return;
         channel.MillisecondsBetweenMessages = configuration.MillisecondsBetweenMessages;
         channel.MillisecondsBetweenBytes = configuration.MillisecondsBetweenBytes;
         channel.MaximumMillisecondsSilenceInMessage = configuration.MaximumMillisecondsSilenceInMessage;
@@ -141,31 +280,77 @@ public sealed partial class MainWindow : Window
 
     private void ApplyProtocolConfiguration()
     {
-        if (session.SerialChannel is not { } channel) return;
+        if (this.channel is not { } channel) return;
         if (!configuration.TryCreateProtocolSettings(out var protocol, out var error))
         {
-            if (log.FileName is not null) log.Record($"Protocol configuration not applied: {error}");
+            journal?.EnqueueDiagnostic($"Protocol configuration not applied: {error}", true);
             return;
         }
         channel.StageProtocolSettings(protocol!);
     }
 
-    private void Configuration_Changed(object? sender, ConfigurationChangedEventArgs e) { if (log.FileName is not null) log.Record($"Configuration changed: {e.PropertyName}: {FormatConfigurationValue(e.OldValue)} -> {FormatConfigurationValue(e.NewValue)}"); }
+    private void Configuration_Changed(object? sender, ConfigurationChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)
+            or nameof(TerminalConfiguration.DiagnosticWordWrap) or nameof(TerminalConfiguration.ReceivedDataFormat)) return;
+        journal?.EnqueueDiagnostic($"Configuration changed: {e.PropertyName}: {FormatConfigurationValue(e.OldValue)} -> {FormatConfigurationValue(e.NewValue)}");
+    }
     private static string FormatConfigurationValue(object? value) => value switch { null => "(null)", string text => $"\"{text}\"", bool b => b ? "true" : "false", _ => value.ToString() ?? "(null)" };
     private void ApplyDiagnosticWordWrap() { DiagnosticsBox.TextWrapping = configuration.DiagnosticWordWrap ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap; DiagnosticsBox.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, configuration.DiagnosticWordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto); }
-    private void ClearReceived_Click(object? sender, RoutedEventArgs e) { lock (receivedDataLock) receivedData.Clear(); ReceivedBox.Clear(); }
-    private void ClearDiagnostics_Click(object? sender, RoutedEventArgs e) => DiagnosticsBox.Clear();
-    private void AppendReceived(string entry) => AppendText(ReceivedBox, entry, true); private void AppendDiagnostic(string entry) => AppendText(DiagnosticsBox, entry, false);
-    private static void AppendText(TextBox box, string entry, bool separateEntry) { if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => AppendText(box, entry, separateEntry)); return; } var prefix = separateEntry && !string.IsNullOrEmpty(box.Text) ? Environment.NewLine : string.Empty; box.Text += prefix + entry; box.CaretIndex = box.Text?.Length ?? 0; }
-    private void PostConnectionState(bool? connected = null) => Dispatcher.UIThread.Post(() => UpdateConnectionState(connected ?? session.Ready));
-    private void UpdateConnectionState(bool connected)
+    private void UpdateConnectionState()
     {
-        var portName = session.SerialChannel?.PortSettings.PortName;
-        ConnectionStatus.Text = connected ? $"Connected: {portName}" : "Disconnected";
-        Title = connected && !string.IsNullOrWhiteSpace(portName) ? $"{portName} - {ApplicationTitle}" : ApplicationTitle;
-        ConnectButton.Content = connected ? "Disconnect" : "Connect";
-        SendButton.IsEnabled = connected;
-        PortBox.IsEnabled = !connected; BaudBox.IsEnabled = !connected; ParityBox.IsEnabled = !connected; DataBitsBox.IsEnabled = !connected; StopBitsBox.IsEnabled = !connected; HandshakeBox.IsEnabled = !connected; RtsBox.IsEnabled = !connected; DtrBox.IsEnabled = !connected; RefreshPortsButton.IsEnabled = !connected;
+        var ready = channel?.Ready == true;
+        var requested = channel?.ConnectionRequested == true;
+        var portName = channel?.PortSettings.PortName;
+        var locked = requested || connectionOperation || closing;
+        var recording = journal is not null && journal.Failure is null;
+        ConnectionStatus.Text = closing ? "Closing" : ready ? $"Connected: {portName}" :
+            requested ? $"{channel!.ConnectionState}: {portName}" : "Disconnected";
+        Title = ready && !string.IsNullOrWhiteSpace(portName) ? $"{portName} - {ApplicationTitle}" : ApplicationTitle;
+        ConnectButton.Content = requested ? "Disconnect" : "Connect";
+        ConnectButton.IsEnabled = !closing && !connectionOperation && (requested || recording);
+        SendButton.IsEnabled = !closing && ready && recording;
+        PortBox.IsEnabled = BaudBox.IsEnabled = ParityBox.IsEnabled = DataBitsBox.IsEnabled = StopBitsBox.IsEnabled =
+            HandshakeBox.IsEnabled = RtsBox.IsEnabled = DtrBox.IsEnabled = RefreshPortsButton.IsEnabled = !locked;
+        if (!ready) UpdateSignalDisplay(null);
     }
-    private void MainWindow_Closed(object? sender, EventArgs e) { configuration.PropertyChanged -= Configuration_PropertyChanged; configuration.Changed -= Configuration_Changed; try { configuration.SaveLast(); } catch { } log.EntryRecorded -= AppendDiagnostic; session.Dispose(); log.Dispose(); }
+
+    private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e)
+    {
+        if (allowClose) return;
+        e.Cancel = true;
+        if (closing || connectionOperation) return;
+        closing = true; journalTimer.Stop(); UpdateConnectionState();
+        configuration.PropertyChanged -= Configuration_PropertyChanged;
+        configuration.Changed -= Configuration_Changed;
+        var incomplete = false;
+        if (channel is { } current)
+        {
+            try
+            {
+                await Task.Run(current.Dispose).WaitAsync(TimeSpan.FromSeconds(8));
+                await current.NotificationDeliveryCompleted.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            catch (Exception ex)
+            {
+                incomplete = true;
+                journal?.EnqueueDiagnostic($"Channel shutdown/notification drain incomplete: {ex.Message}", true);
+            }
+            finally
+            {
+                current.Trace -= CaptureTrace;
+                current.Error -= CaptureTrace;
+                current.SignalsChanged -= SignalsChanged;
+            }
+        }
+        journal?.Dispose();
+        try { configuration.SaveLast(); } catch { }
+        allowClose = true;
+        if (incomplete || journal?.Failure is not null)
+        {
+            ShowJournalStatus($"Shutdown may have left an incomplete journal: {journal?.Failure?.Message ?? "notification drain timed out"}. Close again to exit.");
+            return;
+        }
+        Close();
+    }
 }
