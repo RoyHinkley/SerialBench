@@ -91,6 +91,8 @@ Distinguish physical port settings, protocol/framing settings, genuine device-re
 
 ### Phase 3 — diagnostics and general UX
 
+Back-burner: revisit ByteExpression text presentation ergonomics (correct but clumsy for mixed escaped bytes and literal backslashes); preserve exact byte round-trip and unambiguous representation.
+
 After terminal and configuration structures stabilize, clarify live diagnostics versus authoritative recording, reduce visual density, add contextual help/tooltips, improve terminology/labels, and perform product-facing naming cleanup, including the historical main-window title `Serial Port Terminal` -> `SerialBench`.
 
 ### Phase 4 — deployment
