@@ -7,11 +7,11 @@ namespace SerialBench.Application;
 public sealed class TerminalController
 {
     private readonly TerminalConfiguration configuration;
-    private SessionJournalCapture? journal;
-    private long lastFlush = Environment.TickCount64;
-    public SessionWorkspace? Workspace => journal?.Workspace;
-    public Exception? RecordingFailure => journal?.Failure;
-    public bool Recording => journal is not null && journal.Failure is null;
+    private readonly JournalWriter journal = new();
+    public JournalReader? Journal => journal.Reader;
+    public JournalState JournalState => journal.State;
+    public Exception? RecordingFailure => journal.State.Failure;
+    public bool Recording => journal.State.Lifecycle == JournalLifecycle.Recording;
     private SerialChannel? channel;
     public SerialChannel? Channel => channel;
     public bool ConnectionOperation { get; private set; }
@@ -32,7 +32,6 @@ public sealed class TerminalController
         if (ConnectionOperation) return;
         if (channel?.ConnectionRequested != true)
         {
-            if (journal is null || journal.Failure is not null) return;
             if (!configuration.TryCreateChannelConfiguration(out var cfg, out var error))
             {
                 journal.EnqueueDiagnostic(error!, true); return;
@@ -59,12 +58,11 @@ public sealed class TerminalController
             if (current.ConnectionRequested) await Task.Run(current.Disconnect);
             else await Task.Run(current.Connect);
         }
-        catch (Exception e) { journal?.EnqueueDiagnostic($"Connection operation failed: {e}", true); }
+        catch (Exception e) { journal.EnqueueDiagnostic($"Connection operation failed: {e}", true); }
         finally { ConnectionOperation = false; }
     }
     public bool Send(byte[] bytes)
     {
-        if (journal is null || journal.Failure is not null) return false;
         if (channel is null)
         {
             journal.EnqueueDiagnostic("Send rejected: no connection requested.", true);
@@ -72,7 +70,7 @@ public sealed class TerminalController
         }
         return channel.Command(bytes);
     }
-    private void CaptureTrace(TraceRecord record) => journal?.Enqueue(record);
+    private void CaptureTrace(TraceRecord record) => journal.Enqueue(record);
     private void ForwardSignals(SerialSignalState state) => SignalsChanged?.Invoke(state);
 
     private static bool IsTimingProperty(string? propertyName) => propertyName is
@@ -100,7 +98,7 @@ public sealed class TerminalController
         if (this.channel is not { } channel) return;
         if (!configuration.TryCreateProtocolSettings(out var protocol, out var error))
         {
-            journal?.EnqueueDiagnostic($"Protocol configuration not applied: {error}", true);
+            journal.EnqueueDiagnostic($"Protocol configuration not applied: {error}", true);
             return;
         }
         channel.StageProtocolSettings(protocol!);
@@ -110,38 +108,28 @@ public sealed class TerminalController
     {
         if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)
             or nameof(TerminalConfiguration.DiagnosticWordWrap) or nameof(TerminalConfiguration.ReceivedDataFormat)) return;
-        journal?.EnqueueDiagnostic($"Configuration changed: {e.PropertyName}: {FormatConfigurationValue(e.OldValue)} -> {FormatConfigurationValue(e.NewValue)}");
+        journal.EnqueueDiagnostic($"Configuration changed: {e.PropertyName}: {FormatConfigurationValue(e.OldValue)} -> {FormatConfigurationValue(e.NewValue)}");
     }
     private static string FormatConfigurationValue(object? value) => value switch { null => "(null)", string text => $"\"{text}\"", bool b => b ? "true" : "false", _ => value.ToString() ?? "(null)" };
 
-    public void NewJournal(string folder) =>
-        OpenJournal(SessionWorkspace.CreateAutomaticPath(folder, DateTime.Now));
+    public Task NewJournalAsync(string folder) =>
+        OpenJournalAsync(SessionWorkspace.CreateAutomaticPath(folder, DateTime.Now));
 
-    public void OpenJournal(string path)
-    {
-        if (journal is null) journal = new SessionJournalCapture(path);
-        else journal.Open(path);
-    }
-
-    public void DrainJournal()
-    {
-        if (journal is not { } capture) return;
-        capture.Drain(512);
-        var now = Environment.TickCount64;
-        if (now - lastFlush >= 1000)
-        {
-            capture.Flush();
-            lastFlush = now;
-        }
-    }
+    public Task OpenJournalAsync(string path) => journal.OpenAsync(path);
+    public Task PublishJournalAsync() => journal.PublishAsync();
 
     public void RecordDiagnostic(string message, bool error = false) =>
-        journal?.EnqueueDiagnostic(message, error);
+        journal.EnqueueDiagnostic(message, error);
 
-    public async Task<bool> ShutdownAsync()
+    public async Task<bool> ShutdownAsync(Action<string>? reportWaiting = null)
     {
-        try { return await ShutdownChannelAsync(); }
-        finally { journal?.Dispose(); }
+        var channelComplete = await ShutdownChannelAsync();
+        var stop = journal.StopAsync();
+        if (await Task.WhenAny(stop, Task.Delay(1000)) != stop)
+            reportWaiting?.Invoke("Waiting for journal publication and close...");
+        try { await stop.WaitAsync(TimeSpan.FromSeconds(4)); }
+        catch (TimeoutException) { return false; }
+        return channelComplete && RecordingFailure is null;
     }
 
     private async Task<bool> ShutdownChannelAsync()
@@ -157,7 +145,7 @@ public sealed class TerminalController
         }
         catch (Exception ex)
         {
-            journal?.EnqueueDiagnostic($"Channel shutdown/notification drain incomplete: {ex.Message}", true);
+            journal.EnqueueDiagnostic($"Channel shutdown/notification drain incomplete: {ex.Message}", true);
             return false;
         }
         finally

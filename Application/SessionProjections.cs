@@ -3,16 +3,23 @@ namespace SerialBench.Application;
 /// <summary>Bounded Received projection over the Rx-message index of a session store.</summary>
 public sealed class ReceivedSessionProjection
 {
-    private readonly SessionStore store;
+    private readonly Func<int> count;
     private readonly SessionRecordWindow<RxSessionRecord> window;
 
     public ReceivedSessionProjection(SessionStore store)
     {
-        this.store = store ?? throw new ArgumentNullException(nameof(store));
+        ArgumentNullException.ThrowIfNull(store);
+        count = () => store.RxMessageCount;
         window = new SessionRecordWindow<RxSessionRecord>(store.ReadRxMessage);
     }
 
-    public int Count => store.RxMessageCount;
+    public ReceivedSessionProjection(JournalReader reader)
+    {
+        count = () => reader.Count(JournalSequence.Received);
+        window = new SessionRecordWindow<RxSessionRecord>(ordinal => (RxSessionRecord)reader.Read(JournalSequence.Received, ordinal));
+    }
+
+    public int Count => count();
     public int StartOrdinal => window.StartOrdinal;
     public int EndOrdinal => window.EndOrdinal;
     public IReadOnlyList<RxSessionRecord> Records => window.Records;
@@ -23,10 +30,11 @@ public sealed class ReceivedSessionProjection
     public void ShowTail(int visibleRecordCount)
     {
         if (visibleRecordCount < 0) throw new ArgumentOutOfRangeException(nameof(visibleRecordCount));
-        if (Count == 0) { window.Clear(); return; }
-        var last = Count - 1;
-        var first = Math.Max(0, Count - Math.Max(1, visibleRecordCount));
-        window.EnsureVisibleRange(first, last, Count);
+        var total = Count;
+        if (total == 0) { window.Clear(); return; }
+        var last = total - 1;
+        var first = Math.Max(0, total - Math.Max(1, visibleRecordCount));
+        window.EnsureVisibleRange(first, last, total);
     }
 
     /// <summary>Incorporates a newly appended Rx record without rereading it when the staged window reaches the old tail.</summary>
@@ -38,7 +46,9 @@ public sealed class ReceivedSessionProjection
 /// <summary>Bounded chronological Trace projection over every event in a session store.</summary>
 public sealed class TraceSessionProjection
 {
-    private readonly SessionStore store;
+    private readonly SessionStore? store;
+    private readonly JournalReader? reader;
+    private JournalSequence sequence = JournalSequence.All;
     private readonly SessionRecordWindow<SessionRecord> window;
     private IReadOnlyList<int>? filteredIndex;
 
@@ -48,12 +58,28 @@ public sealed class TraceSessionProjection
         window = new SessionRecordWindow<SessionRecord>(ordinal => store.ReadEvent(EventOrdinal(ordinal)));
     }
 
-    public int Count => filteredIndex?.Count ?? store.EventCount;
-    public int EventOrdinal(int projectionOrdinal) => filteredIndex is null ? projectionOrdinal : filteredIndex[projectionOrdinal];
+    public TraceSessionProjection(JournalReader reader)
+    {
+        this.reader = reader ?? throw new ArgumentNullException(nameof(reader));
+        window = new SessionRecordWindow<SessionRecord>(ordinal => reader.Read(sequence, ordinal));
+    }
+
+    public int Count => reader?.Count(sequence) ?? filteredIndex?.Count ?? store!.EventCount;
+    public int EventOrdinal(int projectionOrdinal) => reader is not null ? reader.EventOrdinal(sequence, projectionOrdinal) :
+        filteredIndex is null ? projectionOrdinal : filteredIndex[projectionOrdinal];
+    public int FindOrdinal(int eventOrdinal) => reader is not null ? reader.FindOrdinal(sequence, eventOrdinal) :
+        throw new InvalidOperationException("Requires a published journal reader.");
 
     public void SetFilter(bool includeDetail, bool includeNoisy)
     {
-        var next = store.TraceIndex(includeDetail, includeNoisy);
+        if (reader is not null)
+        {
+            var selected = includeDetail && includeNoisy ? JournalSequence.All : includeDetail ? JournalSequence.Detailed :
+                includeNoisy ? JournalSequence.Noisy : JournalSequence.Ordinary;
+            if (sequence != selected) { sequence = selected; window.Clear(); }
+            return;
+        }
+        var next = store!.TraceIndex(includeDetail, includeNoisy);
         if (ReferenceEquals(filteredIndex, next)) return;
         filteredIndex = next;
         window.Clear();
@@ -68,10 +94,11 @@ public sealed class TraceSessionProjection
     public void ShowTail(int visibleRecordCount)
     {
         if (visibleRecordCount < 0) throw new ArgumentOutOfRangeException(nameof(visibleRecordCount));
-        if (Count == 0) { window.Clear(); return; }
-        var last = Count - 1;
-        var first = Math.Max(0, Count - Math.Max(1, visibleRecordCount));
-        window.EnsureVisibleRange(first, last, Count);
+        var total = Count;
+        if (total == 0) { window.Clear(); return; }
+        var last = total - 1;
+        var first = Math.Max(0, total - Math.Max(1, visibleRecordCount));
+        window.EnsureVisibleRange(first, last, total);
     }
 
     /// <summary>Incorporates a newly appended event without rereading it when the staged window reaches the old tail.</summary>

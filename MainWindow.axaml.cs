@@ -23,7 +23,12 @@ public sealed partial class MainWindow : Window
     private readonly List<string> commandHistory = [];
     private readonly TerminalController controller;
     private SerialChannel? channel => controller.Channel;
-    private bool connectionOperation, closing, allowClose;
+    private bool connectionOperation, closing, allowClose, journalSwitching;
+    private JournalReader? journalReader;
+    private ReceivedSessionProjection? receivedProjection;
+    private TraceSessionProjection? traceProjection;
+    private int observedRxCount, observedTraceCount;
+    private int? traceAnchor;
     private int commandHistoryIndex;
     private DateTime lastSendUtc;
 
@@ -38,9 +43,9 @@ public sealed partial class MainWindow : Window
         FrameLayoutBox.ItemsSource = Enum.GetValues<FrameLayout>(); CheckKindBox.ItemsSource = Enum.GetValues<MessageCheckKind>();
         configuration.PropertyChanged += Configuration_PropertyChanged;
         RefreshPorts(); ApplyDiagnosticWordWrap(); UpdateSignalDisplay(null);
-        NewJournal();
+        _ = NewJournalAsync();
         UpdateConnectionState();
-        journalTimer.Tick += (_, _) => DrainJournal();
+        journalTimer.Tick += (_, _) => RefreshPublishedJournal();
         journalTimer.Start();
         Closing += MainWindow_Closing;
     }
@@ -49,42 +54,47 @@ public sealed partial class MainWindow : Window
     private static int PortSortKey(string p) => p.StartsWith("COM", StringComparison.OrdinalIgnoreCase) && int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue;
     private async void Connect_Click(object? sender, RoutedEventArgs eventArgs)
     {
-        if (closing || connectionOperation) return;
+        if (closing || connectionOperation || (journalSwitching && journalReader is null)) return;
         connectionOperation = true;
         UpdateConnectionState();
         try { await controller.ToggleConnectionAsync(); }
         finally { connectionOperation = false; UpdateConnectionState(); }
     }
 
-    private void NewJournal()
+    private async Task NewJournalAsync()
     {
-        try { controller.NewJournal(settings.ResolvedLogFolder); RefreshJournalPresentation(); }
+        if (closing || journalSwitching) return;
+        journalSwitching = true;
+        try { await controller.NewJournalAsync(settings.ResolvedLogFolder); RefreshJournalPresentation(); }
         catch (Exception e) { ShowJournalStatus($"Cannot create session: {e.Message}"); }
+        finally { journalSwitching = false; UpdateConnectionState(); }
     }
-    private void OpenJournal(string path)
+
+    private async Task OpenJournalAsync(string path)
     {
-        controller.OpenJournal(path);
-        RefreshJournalPresentation();
+        if (closing || journalSwitching) return;
+        journalSwitching = true;
+        try { await controller.OpenJournalAsync(path); RefreshJournalPresentation(); }
+        finally { journalSwitching = false; UpdateConnectionState(); }
     }
+
     private void RefreshJournalPresentation()
     {
-        var workspace = controller.Workspace!;
-        workspace.Recorder.EventAppended -= JournalEventAppended;
-        workspace.Recorder.EventAppended += JournalEventAppended;
+        journalReader = controller.Journal!;
+        receivedProjection = new ReceivedSessionProjection(journalReader);
+        traceProjection = new TraceSessionProjection(journalReader);
+        traceAnchor = null;
         CheckFailure.IsVisible = false;
-        LogFileBox.Text = workspace.Path;
+        LogFileBox.Text = journalReader.Path;
         ApplyTraceFilter();
         ShowLatest(true);
         ShowLatest(false);
+        observedRxCount = receivedProjection.EndOrdinal;
+        observedTraceCount = traceProjection.EndOrdinal;
         ShowJournalStatus(null);
         UpdateConnectionState();
     }
-    private void JournalEventAppended(int ordinal, SessionRecord record)
-    {
-        if (record is RxSessionRecord { CheckValidity: SessionCheckValidity.Invalid } rx && rx.TimestampUtc >= lastSendUtc)
-            CheckFailure.IsVisible = true;
-    }
-    private void NewJournal_Click(object? sender, RoutedEventArgs e) { if (!closing) NewJournal(); }
+    private async void NewJournal_Click(object? sender, RoutedEventArgs e) => await NewJournalAsync();
     private async void OpenJournal_Click(object? sender, RoutedEventArgs e)
     {
         if (closing) return;
@@ -97,35 +107,42 @@ public sealed partial class MainWindow : Window
                 FileTypeFilter = [new FilePickerFileType("SerialBench sessions") { Patterns = ["*.sbss"] }]
             });
             if (!closing && files.Count != 0 && files[0].TryGetLocalPath() is { } path)
-                OpenJournal(path);
+                await OpenJournalAsync(path);
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot open session: {ex.Message}"); }
     }
     private void ShowJournalStatus(string? message) =>
         JournalStatus.Text = message ?? string.Empty;
 
-    private void DrainJournal()
+    private void RefreshPublishedJournal()
     {
         UpdateConnectionState();
-        if (controller.Workspace is not { } workspace) return;
-        var followReceived = AtTail(ReceivedBox, workspace.Received.EndOrdinal, workspace.Received.Count);
-        var followTrace = AtTail(DiagnosticsBox, workspace.Trace.EndOrdinal, workspace.Trace.Count);
-        var rxCount = workspace.Received.Count;
-        var traceCount = workspace.Trace.Count;
-        controller.DrainJournal();
-        if (controller.RecordingFailure is { } failure)
-            ShowJournalStatus($"Session recording FAILED: {failure.Message}. Create or open another session before continuing.");
+        if (journalSwitching) return;
         try
         {
-            if (followReceived && rxCount != workspace.Received.Count) ShowLatest(true);
-            if (followTrace && traceCount != workspace.Trace.Count) ShowLatest(false);
+            var state = controller.JournalState;
+            if (state.Failure is { } failure)
+                ShowJournalStatus($"Session recording FAILED: {failure.Message}. Select another session to resume recording.");
+            else if (!state.Complete)
+                ShowJournalStatus($"Session recording incomplete. Discarded observations since startup: {state.DroppedCount}.");
+            if (journalReader is null || receivedProjection is null || traceProjection is null) return;
+            var rxCount = receivedProjection.Count;
+            var traceCount = traceProjection.Count;
+            var followReceived = AtTail(ReceivedBox, receivedProjection.EndOrdinal, observedRxCount);
+            var followTrace = traceAnchor is null && AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
+            if (followReceived && rxCount != observedRxCount) ShowLatest(true);
+            if (followTrace && traceCount != observedTraceCount) ShowLatest(false);
+            observedRxCount = rxCount;
+            observedTraceCount = traceCount;
+            if (journalReader.LatestInvalidReceiveUtc != default && journalReader.LatestInvalidReceiveUtc >= lastSendUtc)
+                CheckFailure.IsVisible = true;
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot read session: {ex.Message}"); }
     }
 
     private static bool AtTail(TextBox box, int end, int count)
     {
-        if (end != count) return false;
+        if (end < count) return false;
         if (string.IsNullOrEmpty(box.Text)) return true;
         var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
         return scroll is null || scroll.Viewport.Height <= 0
@@ -134,33 +151,36 @@ public sealed partial class MainWindow : Window
     }
     private void ShowLatest(bool received)
     {
-        if (controller.Workspace is not { } current) return;
-        if (received) current.Received.ShowTail(20);
-        else current.Trace.ShowTail(20);
+        if (receivedProjection is null || traceProjection is null) return;
+        if (received) receivedProjection.ShowTail(20);
+        else { traceProjection.ShowTail(20); traceAnchor = null; }
         RenderWindow(received, true);
     }
     private void RenderWindow(bool received, bool end)
     {
-        if (controller.Workspace is not { } current) return;
+        if (receivedProjection is null || traceProjection is null) return;
         var box = received ? ReceivedBox : DiagnosticsBox;
-        box.Text = received ? current.Received.Render(configuration.ReceivedDataFormat) : current.Trace.Render();
+        box.Text = received ? receivedProjection.Render(configuration.ReceivedDataFormat) : traceProjection.Render();
         box.CaretIndex = end ? box.Text?.Length ?? 0 : 0;
     }
     // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
     private void Browse(bool received, int direction)
     {
-        if (controller.Workspace is not { } current) return;
+        if (journalSwitching || receivedProjection is null || traceProjection is null) return;
         try
         {
             if (direction == 0) { ShowLatest(received); return; }
-            var workspace = current;
-            var start = received ? workspace.Received.StartOrdinal : workspace.Trace.StartOrdinal;
-            var end = received ? workspace.Received.EndOrdinal : workspace.Trace.EndOrdinal;
-            var count = received ? workspace.Received.Count : workspace.Trace.Count;
+            var start = received ? receivedProjection.StartOrdinal : traceProjection.StartOrdinal;
+            var end = received ? receivedProjection.EndOrdinal : traceProjection.EndOrdinal;
+            var count = received ? receivedProjection.Count : traceProjection.Count;
             if (count == 0 || (direction < 0 ? start == 0 : end == count)) return;
             var target = direction < 0 ? start - 1 : end;
-            if (received) workspace.Received.EnsureVisibleRange(target, target);
-            else workspace.Trace.EnsureVisibleRange(target, target);
+            if (received) receivedProjection.EnsureVisibleRange(target, target);
+            else
+            {
+                traceProjection.EnsureVisibleRange(target, target);
+                traceAnchor = traceProjection.EventOrdinal(target);
+            }
             RenderWindow(received, direction > 0);
         }
         catch (Exception e) { ShowJournalStatus($"Cannot read session: {e.Message}"); }
@@ -173,16 +193,27 @@ public sealed partial class MainWindow : Window
     private void LatestTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 0);
     private void ApplyTraceFilter()
     {
-        if (controller.Workspace is not { } current) return;
-        current.Trace.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
-        ShowLatest(false);
+        if (traceProjection is null || receivedProjection is null) return;
+        var follow = traceAnchor is null && AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
+        if (!follow && traceAnchor is null && traceProjection.StartOrdinal < traceProjection.Count)
+            traceAnchor = traceProjection.EventOrdinal(traceProjection.StartOrdinal);
+        traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
+        if (traceAnchor is { } anchor && traceProjection.Count > 0)
+        {
+            var target = Math.Min(traceProjection.FindOrdinal(anchor), traceProjection.Count - 1);
+            traceProjection.EnsureVisibleRange(target, target);
+            RenderWindow(false, false);
+        }
+        else if (traceAnchor is null) ShowLatest(false);
+        else RenderWindow(false, false);
+        observedTraceCount = traceAnchor is null ? traceProjection.EndOrdinal : traceProjection.Count;
     }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
     private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
     private bool RecallCommand(int direction) { if (commandHistory.Count == 0) return false; commandHistoryIndex = Math.Clamp(commandHistoryIndex + direction, 0, commandHistory.Count); CommandBox.Text = commandHistoryIndex == commandHistory.Count ? string.Empty : commandHistory[commandHistoryIndex]; CommandBox.CaretIndex = CommandBox.Text?.Length ?? 0; return true; }
     private void SendCommand()
     {
-        if (closing || !controller.Recording) return;
+        if (closing) return;
         var expression = CommandBox.Text ?? string.Empty;
         if (expression.Length == 0) return;
         if (!ByteExpression.TryParse(expression, out var bytes, out var parseError))
@@ -217,11 +248,11 @@ public sealed partial class MainWindow : Window
     private void Configuration_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TerminalConfiguration.DiagnosticWordWrap)) Dispatcher.UIThread.Post(ApplyDiagnosticWordWrap);
-        else if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)) ApplyTraceFilter();
+        else if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)) { if (!journalSwitching) ApplyTraceFilter(); }
         else if (e.PropertyName == nameof(TerminalConfiguration.ReceivedDataFormat))
         {
-            if (controller.Workspace is { } current)
-                RenderWindow(true, AtTail(ReceivedBox, current.Received.EndOrdinal, current.Received.Count));
+            if (!journalSwitching && receivedProjection is { } current)
+                RenderWindow(true, AtTail(ReceivedBox, current.EndOrdinal, observedRxCount));
         }
     }
 
@@ -232,13 +263,12 @@ public sealed partial class MainWindow : Window
         var requested = channel?.ConnectionRequested == true;
         var portName = channel?.PortSettings.PortName;
         var locked = requested || connectionOperation || closing;
-        var recording = controller.Recording;
         ConnectionStatus.Text = closing ? "Closing" : ready ? $"Connected: {portName}" :
             requested ? $"{channel!.ConnectionState}: {portName}" : "Disconnected";
         Title = ready && !string.IsNullOrWhiteSpace(portName) ? $"{portName} - {ApplicationTitle}" : ApplicationTitle;
         ConnectButton.Content = requested ? "Disconnect" : "Connect";
-        ConnectButton.IsEnabled = !closing && !connectionOperation && (requested || recording);
-        SendButton.IsEnabled = !closing && ready && recording;
+        ConnectButton.IsEnabled = !closing && !connectionOperation && (requested || !journalSwitching || journalReader is not null);
+        SendButton.IsEnabled = !closing && ready;
         PortBox.IsEnabled = BaudBox.IsEnabled = ParityBox.IsEnabled = DataBitsBox.IsEnabled = StopBitsBox.IsEnabled =
             HandshakeBox.IsEnabled = RtsBox.IsEnabled = DtrBox.IsEnabled = RefreshPortsButton.IsEnabled = !locked;
         if (!ready) UpdateSignalDisplay(null);
@@ -248,16 +278,16 @@ public sealed partial class MainWindow : Window
     {
         if (allowClose) return;
         e.Cancel = true;
-        if (closing || connectionOperation) return;
+        if (closing || connectionOperation || journalSwitching) return;
         closing = true; journalTimer.Stop(); UpdateConnectionState();
         configuration.PropertyChanged -= Configuration_PropertyChanged;
-        var incomplete = !await controller.ShutdownAsync();
+        var incomplete = !await controller.ShutdownAsync(ShowJournalStatus);
         controller.SignalsChanged -= SignalsChanged;
         try { configuration.SaveLast(); } catch { }
         allowClose = true;
         if (incomplete || controller.RecordingFailure is not null)
         {
-            ShowJournalStatus($"Shutdown may have left an incomplete journal: {controller.RecordingFailure?.Message ?? "notification drain timed out"}. Close again to exit.");
+            ShowJournalStatus($"Shutdown may have left an incomplete journal: {controller.RecordingFailure?.Message ?? "channel notification drain or journal close timed out"}. Close again to exit.");
             return;
         }
         Close();

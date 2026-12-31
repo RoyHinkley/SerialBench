@@ -38,13 +38,13 @@ public sealed record RxSessionRecord(DateTime TimestampUtc, SessionCheckValidity
 public sealed record DiagnosticSessionRecord(DateTime TimestampUtc, string Text)
     : SessionRecord(SessionRecordType.Diagnostic, TimestampUtc);
 
+public enum JournalSequence { All, Ordinary, Detailed, Noisy, Received }
+
 /// <summary>Single-owner append-only session store with a record-oriented in-memory pending tail.</summary>
 /// <remarks>Version 1.0 is explicitly little-endian. Unsupported files are not modified. An obviously
 /// incomplete final append is discarded; structural corruption is reported without modifying the file.
 /// Flush writes the pending tail; reading a staged record does not require a disk flush.
 /// After a write/flush failure no further record may be appended to this store.</remarks>
-public enum JournalSequence { All, Ordinary, Detailed, Noisy, Received }
-
 public sealed class SessionStore : IDisposable
 {
     private static readonly byte[] Magic = "SBSS"u8.ToArray();
@@ -76,6 +76,10 @@ public sealed class SessionStore : IDisposable
     private BinaryReader? publishedReader;
     private readonly int[] publishedCounts = new int[5];
     private bool disposed, faulted;
+    internal const string DiscontinuityPrefix = "JOURNAL DISCONTINUITY: ";
+    internal bool HasDiscontinuity { get; private set; }
+    private DateTime latestInvalidReceiveUtc, publishedInvalidReceiveUtc;
+    internal DateTime LatestPublishedInvalidReceiveUtc { get { lock (indexGate) return publishedInvalidReceiveUtc; } }
 
     public IReadOnlyList<long> EventOffsets => eventOffsets;
     /// <summary>Event ordinals of recognized Rx candidates not suppressed from application delivery.</summary>
@@ -194,6 +198,10 @@ public sealed class SessionStore : IDisposable
 
         var ordinal = eventOffsets.Count;
         Index(flushedEnd + start, record.Flags, record is RxSessionRecord { Suppressed: false });
+        if (record is RxSessionRecord { CheckValidity: SessionCheckValidity.Invalid } invalid && invalid.TimestampUtc > latestInvalidReceiveUtc)
+            latestInvalidReceiveUtc = invalid.TimestampUtc;
+        if (record is DiagnosticSessionRecord diagnosticRecord && diagnosticRecord.IsError && diagnosticRecord.Text.StartsWith(DiscontinuityPrefix, StringComparison.Ordinal))
+            HasDiscontinuity = true;
         if (pending.Length >= PendingByteLimit) Flush();
         return ordinal;
     }
@@ -202,12 +210,12 @@ public sealed class SessionStore : IDisposable
     {
         lock (indexGate)
         {
-        var ordinal = eventOffsets.Count;
-        eventOffsets.Add(offset);
-        if (received) rxMessageEvents.Add(ordinal);
-        if (flags == TraceFlags.None) ordinaryEvents.Add(ordinal);
-        if (flags == TraceFlags.None || (flags & TraceFlags.Detail) != 0) detailedEvents.Add(ordinal);
-        if (flags == TraceFlags.None || (flags & TraceFlags.Noisy) != 0) noisyEvents.Add(ordinal);
+            var ordinal = eventOffsets.Count;
+            eventOffsets.Add(offset);
+            if (received) rxMessageEvents.Add(ordinal);
+            if (flags == TraceFlags.None) ordinaryEvents.Add(ordinal);
+            if (flags == TraceFlags.None || (flags & TraceFlags.Detail) != 0) detailedEvents.Add(ordinal);
+            if (flags == TraceFlags.None || (flags & TraceFlags.Noisy) != 0) noisyEvents.Add(ordinal);
         }
     }
 
@@ -303,8 +311,12 @@ public sealed class SessionStore : IDisposable
     {
         lock (indexGate)
         {
-            foreach (var sequence in Enum.GetValues<JournalSequence>())
-                publishedCounts[(int)sequence] = SequenceIndex(sequence)?.Count ?? eventOffsets.Count;
+            publishedCounts[(int)JournalSequence.All] = eventOffsets.Count;
+            publishedCounts[(int)JournalSequence.Ordinary] = ordinaryEvents.Count;
+            publishedCounts[(int)JournalSequence.Detailed] = detailedEvents.Count;
+            publishedCounts[(int)JournalSequence.Noisy] = noisyEvents.Count;
+            publishedCounts[(int)JournalSequence.Received] = rxMessageEvents.Count;
+            publishedInvalidReceiveUtc = latestInvalidReceiveUtc;
         }
     }
 
@@ -367,6 +379,7 @@ public sealed class SessionStore : IDisposable
 
         IEnumerable<SessionRecord> Enumerate(int length)
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed), this);
             for (int i = 0; i < length; i++)
                 yield return ReadPublished(sequence, start + i);
         }
@@ -437,6 +450,11 @@ public sealed class SessionStore : IDisposable
                     ThrowCorrupt(offset, "inconsistent segment lengths");
             }
             if (length > remaining) { TruncateIncompleteTail(offset); return; }
+            if (type == SessionRecordType.Diagnostic && severity == 1 && length - CommonRecordLength - endpointLength >= DiscontinuityPrefix.Length)
+            {
+                var prefix = reader.ReadBytes(DiscontinuityPrefix.Length);
+                if (prefix.AsSpan().SequenceEqual("JOURNAL DISCONTINUITY: "u8)) HasDiscontinuity = true;
+            }
             Index(offset, flags, type == SessionRecordType.RxMessage && !suppressed);
             offset += length;
         }
