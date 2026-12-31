@@ -7,16 +7,18 @@ namespace SerialBench.Application;
 public sealed class TerminalController
 {
     private readonly TerminalConfiguration configuration;
-    private readonly Func<SessionJournalCapture?> getJournal;
-    private SessionJournalCapture? journal => getJournal();
+    private SessionJournalCapture? journal;
+    private long lastFlush = Environment.TickCount64;
+    public SessionWorkspace? Workspace => journal?.Workspace;
+    public Exception? RecordingFailure => journal?.Failure;
+    public bool Recording => journal is not null && journal.Failure is null;
     private SerialChannel? channel;
     public SerialChannel? Channel => channel;
     public bool ConnectionOperation { get; private set; }
     public event Action<SerialSignalState>? SignalsChanged;
-    public TerminalController(TerminalConfiguration configuration, Func<SessionJournalCapture?> getJournal)
+    public TerminalController(TerminalConfiguration configuration)
     {
         this.configuration = configuration;
-        this.getJournal = getJournal;
         configuration.PropertyChanged += ConfigurationPropertyChanged;
         configuration.Changed += Configuration_Changed;
     }
@@ -112,7 +114,37 @@ public sealed class TerminalController
     }
     private static string FormatConfigurationValue(object? value) => value switch { null => "(null)", string text => $"\"{text}\"", bool b => b ? "true" : "false", _ => value.ToString() ?? "(null)" };
 
+    public void NewJournal(string folder) =>
+        OpenJournal(SessionWorkspace.CreateAutomaticPath(folder, DateTime.Now));
+
+    public void OpenJournal(string path)
+    {
+        if (journal is null) journal = new SessionJournalCapture(path);
+        else journal.Open(path);
+    }
+
+    public void DrainJournal()
+    {
+        if (journal is not { } capture) return;
+        capture.Drain(512);
+        var now = Environment.TickCount64;
+        if (now - lastFlush >= 1000)
+        {
+            capture.Flush();
+            lastFlush = now;
+        }
+    }
+
+    public void RecordDiagnostic(string message, bool error = false) =>
+        journal?.EnqueueDiagnostic(message, error);
+
     public async Task<bool> ShutdownAsync()
+    {
+        try { return await ShutdownChannelAsync(); }
+        finally { journal?.Dispose(); }
+    }
+
+    private async Task<bool> ShutdownChannelAsync()
     {
         configuration.PropertyChanged -= ConfigurationPropertyChanged;
         configuration.Changed -= Configuration_Changed;
