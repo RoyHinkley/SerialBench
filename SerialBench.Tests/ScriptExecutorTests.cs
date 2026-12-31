@@ -36,7 +36,7 @@ public class ScriptExecutorTests
             var result = await executor.RunAsync(ScriptParser.Parse("EXPECT 30 reply\nWAIT 5000\nAWAIT\nSET BaudRate 9600"));
             Assert.False(result.Succeeded);
             Assert.Equal(2, result.Line);
-            Assert.Contains("EXPECT on line 1", result.Message);
+            Assert.Contains("EXPECT on line 1 timed out after 30 ms", result.Message);
             Assert.Equal(115200, configuration.BaudRate);
         }
         finally { await controller.ShutdownAsync(); File.Delete(path); }
