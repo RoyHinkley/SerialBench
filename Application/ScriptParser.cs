@@ -4,6 +4,7 @@ namespace SerialBench.Application;
 
 public abstract record ScriptCommand(int Line)
 {
+    public string SourceText { get; init; } = string.Empty;
     public sealed record Set(int Line, ConfigurationSetter.Setting Setting) : ScriptCommand(Line);
     public sealed record Connect(int Line) : ScriptCommand(Line);
     public sealed record Disconnect(int Line) : ScriptCommand(Line);
@@ -78,7 +79,7 @@ public static class ScriptParser
                 default:
                     throw new ScriptParseException(line, $"Unknown command: {verb}.");
             }
-            commands.Add(command);
+            commands.Add(command with { SourceText = input });
         }
         if (outstanding is int pending)
             throw new ScriptParseException(pending, "EXPECT requires a subsequent AWAIT.");
