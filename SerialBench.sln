@@ -6,8 +6,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SerialBench", "SerialBench.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SerialBench.Tests", "SerialBench.Tests\SerialBench.Tests.csproj", "{08B591A2-6A70-4CB7-B50C-9C7AB6702B74}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SerialCommunications", "..\SerialCommunications\SerialCommunications.csproj", "{FF7EC63E-C103-4B48-E50A-BB43DDDC5926}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -22,10 +20,6 @@ Global
 		{08B591A2-6A70-4CB7-B50C-9C7AB6702B74}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{08B591A2-6A70-4CB7-B50C-9C7AB6702B74}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{08B591A2-6A70-4CB7-B50C-9C7AB6702B74}.Release|Any CPU.Build.0 = Release|Any CPU
-		{FF7EC63E-C103-4B48-E50A-BB43DDDC5926}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{FF7EC63E-C103-4B48-E50A-BB43DDDC5926}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{FF7EC63E-C103-4B48-E50A-BB43DDDC5926}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{FF7EC63E-C103-4B48-E50A-BB43DDDC5926}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
