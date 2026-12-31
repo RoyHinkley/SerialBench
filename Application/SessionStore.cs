@@ -43,6 +43,8 @@ public sealed record DiagnosticSessionRecord(DateTime TimestampUtc, string Text)
 /// incomplete final append is discarded; structural corruption is reported without modifying the file.
 /// Flush writes the pending tail; reading a staged record does not require a disk flush.
 /// After a write/flush failure no further record may be appended to this store.</remarks>
+public enum JournalSequence { All, Ordinary, Detailed, Noisy, Received }
+
 public sealed class SessionStore : IDisposable
 {
     private static readonly byte[] Magic = "SBSS"u8.ToArray();
@@ -68,6 +70,11 @@ public sealed class SessionStore : IDisposable
     // Three filtered projections; the unfiltered projection uses eventOffsets directly.
     private readonly List<int> ordinaryEvents = [], detailedEvents = [], noisyEvents = [];
     private long flushedEnd;
+    private readonly object indexGate = new();
+    private readonly object readGate = new();
+    private FileStream? publishedStream;
+    private BinaryReader? publishedReader;
+    private readonly int[] publishedCounts = new int[5];
     private bool disposed, faulted;
 
     public IReadOnlyList<long> EventOffsets => eventOffsets;
@@ -98,6 +105,9 @@ public sealed class SessionStore : IDisposable
             else ReadFileHeader();
             ScanAndRecover();
             flushedEnd = stream.Length;
+            publishedStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 64 * 1024);
+            publishedReader = new BinaryReader(publishedStream, Utf8, leaveOpen: true);
+            PublishIndexes();
         }
         catch
         {
@@ -190,12 +200,15 @@ public sealed class SessionStore : IDisposable
 
     private void Index(long offset, TraceFlags flags, bool received)
     {
+        lock (indexGate)
+        {
         var ordinal = eventOffsets.Count;
         eventOffsets.Add(offset);
         if (received) rxMessageEvents.Add(ordinal);
         if (flags == TraceFlags.None) ordinaryEvents.Add(ordinal);
         if (flags == TraceFlags.None || (flags & TraceFlags.Detail) != 0) detailedEvents.Add(ordinal);
         if (flags == TraceFlags.None || (flags & TraceFlags.Noisy) != 0) noisyEvents.Add(ordinal);
+        }
     }
 
     internal IReadOnlyList<int>? TraceIndex(bool includeDetail, bool includeNoisy) =>
@@ -218,6 +231,11 @@ public sealed class SessionStore : IDisposable
         var offset = eventOffsets[eventOrdinal];
         var input = offset >= flushedEnd ? pendingReader : reader;
         input.BaseStream.Position = offset >= flushedEnd ? offset - flushedEnd : offset;
+        return Decode(input);
+    }
+
+    private static SessionRecord Decode(BinaryReader input)
+    {
         var type = (SessionRecordType)input.ReadByte();
         var length = input.ReadInt32();
         var timestamp = new DateTime(input.ReadInt64(), DateTimeKind.Utc);
@@ -256,6 +274,7 @@ public sealed class SessionStore : IDisposable
             flushedEnd += pending.Length;
             pending.SetLength(0);
             pending.Position = 0;
+            PublishIndexes();
             // Do not retain an exceptional one-off huge frame's backing array indefinitely.
             if (pending.Capacity > PendingByteLimit * 2) pending.Capacity = PendingByteLimit;
         }
@@ -267,6 +286,90 @@ public sealed class SessionStore : IDisposable
         Flush();
         try { stream.Flush(flushToDisk: true); }
         catch { faulted = true; throw; }
+    }
+
+
+    private List<int>? SequenceIndex(JournalSequence sequence) => sequence switch
+    {
+        JournalSequence.All => null,
+        JournalSequence.Ordinary => ordinaryEvents,
+        JournalSequence.Detailed => detailedEvents,
+        JournalSequence.Noisy => noisyEvents,
+        JournalSequence.Received => rxMessageEvents,
+        _ => throw new ArgumentOutOfRangeException(nameof(sequence))
+    };
+
+    private void PublishIndexes()
+    {
+        lock (indexGate)
+        {
+            foreach (var sequence in Enum.GetValues<JournalSequence>())
+                publishedCounts[(int)sequence] = SequenceIndex(sequence)?.Count ?? eventOffsets.Count;
+        }
+    }
+
+    public int GetPublishedCount(JournalSequence sequence)
+    {
+        lock (indexGate)
+        {
+            _ = SequenceIndex(sequence);
+            return publishedCounts[(int)sequence];
+        }
+    }
+
+    public int GetPublishedEventOrdinal(JournalSequence sequence, int ordinal)
+    {
+        lock (indexGate)
+        {
+            var index = SequenceIndex(sequence);
+            if ((uint)ordinal >= (uint)publishedCounts[(int)sequence])
+                throw new ArgumentOutOfRangeException(nameof(ordinal));
+            return index is null ? ordinal : index[ordinal];
+        }
+    }
+
+    public int FindPublishedOrdinal(JournalSequence sequence, int eventOrdinal)
+    {
+        lock (indexGate)
+        {
+            var index = SequenceIndex(sequence);
+            int lo = 0, hi = publishedCounts[(int)sequence];
+            if (index is null) return Math.Clamp(eventOrdinal, lo, hi);
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (index[mid] < eventOrdinal) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+    }
+
+    public SessionRecord ReadPublished(JournalSequence sequence, int ordinal)
+    {
+        long offset;
+        lock (indexGate)
+            offset = eventOffsets[GetPublishedEventOrdinal(sequence, ordinal)];
+        lock (readGate)
+        {
+            var input = publishedReader ?? throw new ObjectDisposedException(nameof(SessionStore));
+            input.BaseStream.Position = offset;
+            return Decode(input);
+        }
+    }
+
+    public IEnumerable<SessionRecord> ReadPublishedRange(JournalSequence sequence, int start, int count)
+    {
+        int available = GetPublishedCount(sequence);
+        if (start < 0 || start > available) throw new ArgumentOutOfRangeException(nameof(start));
+        if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+        return Enumerate(Math.Min(count, available - start));
+
+        IEnumerable<SessionRecord> Enumerate(int length)
+        {
+            for (int i = 0; i < length; i++)
+                yield return ReadPublished(sequence, start + i);
+        }
     }
 
     private void ReadFileHeader()
@@ -422,6 +525,13 @@ public sealed class SessionStore : IDisposable
 
     private void DisposeResources()
     {
+        lock (readGate)
+        {
+            publishedReader?.Dispose();
+            publishedStream?.Dispose();
+            publishedReader = null;
+            publishedStream = null;
+        }
         pendingWriter.Dispose();
         pendingReader.Dispose();
         pending.Dispose();
