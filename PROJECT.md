@@ -128,3 +128,14 @@ Future asymmetric Tx/Rx framing may be useful for devices whose commands and res
 ### Controller journal ownership checkpoint
 
 The controller owns SessionJournalCapture, session creation/opening, drain/flush policy, diagnostic admission and disposal (7eb3b4d, fad49f1). MainWindow supplies the owner-context timer and presents the workspace; it no longer owns capture. Build and regression validation pending.
+
+
+### Autonomous journal implementation contract
+
+- Controller owns an autonomous single writer; observation admission is reference-based, ordered, and independent of presentation. Channel Trace/Error evidence is retained read-only. Lifecycle controls share the ordered queue and are never discarded.
+- Approximate ingress memory budget 64 MiB including record overhead; on overflow discard oldest queued observations to 75%, preserving controls and recording ordered discontinuities with count and timestamp range. Completeness loss remains observable. Interactive communications continue on overload or recording failure; scripts terminate on either, reporting command/line and known completion status, without automatic disconnect.
+- Publish when queue empties, staging reaches 1 MiB, or sustained activity reaches 50 ms. Publication means readable from OS file cache, not physical durability. Optional PublishAsync is an ordered barrier for retained observations already accepted, not channel notification delivery.
+- Journal shutdown independent of native channel closure: report pending phase after 1 s, report incomplete after 5 s and permit exit. Never concurrently close or flush a stalled writer.
+- Public state snapshot: path, lifecycle state, failure, pending count/bytes, dropped count, published count, completeness. No public session identity. StateChanged for operationally significant changes, dispatched off writer; consumers poll published counts.
+- Read-only indexed API: All, Ordinary, Detailed, Noisy, Received; count, read, range, event ordinal translation and lower-bound FindOrdinal (returns count if no successor). Never expose index collections. Lazy range enumeration captures published bounds and journal identity internally, reads independently without holding locks between iterations, and fails explicitly on replacement. Independent read handle; short index synchronization; no file I/O under index lock. Preserve journal 1.0 format and existing filter semantics.
+- Presentation retains original authoritative ordinal across filter changes until actual navigation, avoiding anchor drift. No viewport or consumer selection state in journal.
