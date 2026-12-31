@@ -8,6 +8,8 @@
     <AssemblyName>SerialBench</AssemblyName>
     <RootNamespace>SerialBench</RootNamespace>
     <ApplicationIcon>SerialBench.ico</ApplicationIcon>
+    <UseSerialCommunicationsSource Condition="'$(UseSerialCommunicationsSource)' == ''">true</UseSerialCommunicationsSource>
+    <SerialCommunicationsVersion Condition="'$(SerialCommunicationsVersion)' == ''">0.0.0-dev.267</SerialCommunicationsVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,8 +25,12 @@
     <PackageReference Include="System.IO.Ports" Version="10.0.12" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(UseSerialCommunicationsSource)' == 'true'">
     <ProjectReference Include="..\SerialCommunications\SerialCommunications.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseSerialCommunicationsSource)' != 'true'">
+    <PackageReference Include="SerialCommunications" Version="[$(SerialCommunicationsVersion)]" />
   </ItemGroup>
 
 </Project>
