@@ -123,3 +123,8 @@ Future asymmetric Tx/Rx framing may be useful for devices whose commands and res
 - Do not add speculative abstractions or configuration for imagined future devices.
 - Proceed autonomously through coherent work; ask for user testing at useful checkpoints rather than after every commit.
 - Do not claim tests ran unless they actually ran.
+
+
+### Controller journal ownership checkpoint
+
+The controller owns SessionJournalCapture, session creation/opening, drain/flush policy, diagnostic admission and disposal (7eb3b4d, fad49f1). MainWindow supplies the owner-context timer and presents the workspace; it no longer owns capture. Build and regression validation pending.
