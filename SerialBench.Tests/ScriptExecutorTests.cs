@@ -70,6 +70,7 @@ public class ScriptExecutorTests
             cancellation.Cancel();
             var result = await run;
             Assert.False(result.Succeeded);
+            Assert.Equal("Script stopped by user at line 1 (WAIT).", result.Message);
             Assert.Equal(115200, configuration.BaudRate);
         }
         finally { await controller.ShutdownAsync(); File.Delete(path); }
