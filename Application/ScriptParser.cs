@@ -86,7 +86,7 @@ public static class ScriptParser
     }
 
     // Consume exactly one delimiter: subsequent spaces belong to the argument.
-    private static (string Token, string Rest) Split(string text)
+    private static (string Token, string Argument) Split(string text)
     {
         int i = 0;
         while (i < text.Length && !char.IsWhiteSpace(text[i])) i++;
