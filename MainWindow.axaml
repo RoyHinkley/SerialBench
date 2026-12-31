@@ -35,7 +35,7 @@
     </Window.Styles>
     <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
         <Grid ColumnDefinitions="360,*" ColumnSpacing="14">
-            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer x:Name="ConfigurationPanel" Grid.Column="0" VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="12">
                     <Border Padding="12" BorderThickness="1" CornerRadius="4">
                         <StackPanel Spacing="10">
@@ -98,13 +98,13 @@
             </ScrollViewer>
             <TabControl Grid.Column="1">
                 <TabItem Header="Communications">
-                    <Grid Margin="10" RowDefinitions="Auto,*" RowSpacing="12">
+                    <Grid x:Name="CommunicationsPanel" Margin="10" RowDefinitions="Auto,*" RowSpacing="12">
                         <Grid RowDefinitions="Auto,Auto" RowSpacing="6"><TextBlock Text="Send" FontSize="16" FontWeight="SemiBold" /><Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"><TextBox x:Name="CommandBox" PlaceholderText="Enter command" KeyDown="CommandBox_KeyDown" /><Button x:Name="SendButton" Classes="terminalAction" Grid.Column="1" Content="Send" Click="Send_Click" HorizontalAlignment="Right" /></Grid></Grid>
                         <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="6"><Grid ColumnDefinitions="*,Auto"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Received" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" /><TextBlock x:Name="CheckFailure" Text="Check failed" Foreground="OrangeRed" IsVisible="False" VerticalAlignment="Center"/></StackPanel><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button Content="Older" Click="OlderReceived_Click"/><Button Content="Newer" Click="NewerReceived_Click"/><Button Content="Latest" Click="LatestReceived_Click"/></StackPanel></Grid><TextBox x:Name="ReceivedBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas, monospace" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" /></Grid>
                     </Grid>
                 </TabItem>
                 <TabItem Header="Trace">
-                    <Grid Margin="10" RowDefinitions="Auto,*" RowSpacing="6">
+                    <Grid x:Name="TracePanel" Margin="10" RowDefinitions="Auto,*" RowSpacing="6">
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10"><StackPanel><TextBlock Text="Trace" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="Detailed record of how serial traffic was transported and processed" Opacity="0.65" /></StackPanel><CheckBox Grid.Column="1" Content="Word wrap" VerticalAlignment="Center" IsChecked="{Binding DiagnosticWordWrap, Mode=TwoWay}" /><StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6"><Button Content="Older" Click="OlderTrace_Click"/><Button Content="Newer" Click="NewerTrace_Click"/><Button Content="Latest" Click="LatestTrace_Click"/></StackPanel></Grid>
                         <TextBox x:Name="DiagnosticsBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Cascadia Mono, Consolas, monospace" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
                     </Grid>
@@ -112,7 +112,8 @@
             </TabControl>
         </Grid>
         <StackPanel Grid.Row="1" Spacing="4">
-            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8"><TextBlock Text="Session" VerticalAlignment="Center"/><TextBox x:Name="LogFileBox" Grid.Column="1" IsReadOnly="True"/><Button Grid.Column="2" Content="New" Click="NewJournal_Click"/><Button Grid.Column="3" Content="Open…" Click="OpenJournal_Click"/></Grid>
+            <Grid x:Name="SessionPanel" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8"><TextBlock Text="Session" VerticalAlignment="Center"/><TextBox x:Name="LogFileBox" Grid.Column="1" IsReadOnly="True"/><Button Grid.Column="2" Content="New" Click="NewJournal_Click"/><Button Grid.Column="3" Content="Open…" Click="OpenJournal_Click"/></Grid>
+            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8"><Button x:Name="RunScriptButton" Content="Run Script…" Click="RunScript_Click"/><Button x:Name="StopScriptButton" Grid.Column="1" Content="Stop Script" Click="StopScript_Click" IsEnabled="False"/><TextBlock x:Name="ScriptStatus" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
             <TextBlock x:Name="JournalStatus" Foreground="OrangeRed" TextWrapping="Wrap"/>
         </StackPanel>
     </Grid>
