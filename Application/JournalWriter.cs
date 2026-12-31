@@ -126,7 +126,7 @@ public sealed class JournalWriter
     private void TrimLocked()
     {
         var node = queue.First;
-        while (pendingBytes > budget * 3 / 4 && node is not null)
+        while (pendingBytes > budget - budget / 4 && node is not null)
         {
             var next = node.Next;
             if (node.Value is Observation item)

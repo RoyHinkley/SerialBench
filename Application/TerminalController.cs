@@ -10,6 +10,11 @@ public sealed class TerminalController
     private readonly JournalWriter journal = new();
     public JournalReader? Journal => journal.Reader;
     public JournalState JournalState => journal.State;
+    public event Action? JournalStateChanged
+    {
+        add => journal.StateChanged += value;
+        remove => journal.StateChanged -= value;
+    }
     public Exception? RecordingFailure => journal.State.Failure;
     public bool Recording => journal.State.Lifecycle == JournalLifecycle.Recording;
     private SerialChannel? channel;

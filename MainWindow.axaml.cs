@@ -65,7 +65,7 @@ public sealed partial class MainWindow : Window
     {
         if (closing || journalSwitching) return;
         journalSwitching = true;
-        try { await controller.NewJournalAsync(settings.ResolvedLogFolder); RefreshJournalPresentation(); }
+        try { await controller.NewJournalAsync(settings.ResolvedLogFolder); if (!closing) RefreshJournalPresentation(); }
         catch (Exception e) { ShowJournalStatus($"Cannot create session: {e.Message}"); }
         finally { journalSwitching = false; UpdateConnectionState(); }
     }
@@ -74,7 +74,7 @@ public sealed partial class MainWindow : Window
     {
         if (closing || journalSwitching) return;
         journalSwitching = true;
-        try { await controller.OpenJournalAsync(path); RefreshJournalPresentation(); }
+        try { await controller.OpenJournalAsync(path); if (!closing) RefreshJournalPresentation(); }
         finally { journalSwitching = false; UpdateConnectionState(); }
     }
 
@@ -86,7 +86,7 @@ public sealed partial class MainWindow : Window
         traceAnchor = null;
         CheckFailure.IsVisible = false;
         LogFileBox.Text = journalReader.Path;
-        ApplyTraceFilter();
+        traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
         ShowLatest(true);
         ShowLatest(false);
         observedRxCount = receivedProjection.EndOrdinal;
@@ -120,6 +120,8 @@ public sealed partial class MainWindow : Window
         if (journalSwitching) return;
         try
         {
+            if (controller.Journal is { } active && !ReferenceEquals(active, journalReader))
+                RefreshJournalPresentation();
             var state = controller.JournalState;
             if (state.Failure is { } failure)
                 ShowJournalStatus($"Session recording FAILED: {failure.Message}. Select another session to resume recording.");
@@ -166,7 +168,7 @@ public sealed partial class MainWindow : Window
     // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
     private void Browse(bool received, int direction)
     {
-        if (journalSwitching || receivedProjection is null || traceProjection is null) return;
+        if (closing || journalSwitching || receivedProjection is null || traceProjection is null) return;
         try
         {
             if (direction == 0) { ShowLatest(received); return; }
@@ -193,7 +195,7 @@ public sealed partial class MainWindow : Window
     private void LatestTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 0);
     private void ApplyTraceFilter()
     {
-        if (traceProjection is null || receivedProjection is null) return;
+        if (closing || traceProjection is null || receivedProjection is null) return;
         var follow = traceAnchor is null && AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
         if (!follow && traceAnchor is null && traceProjection.StartOrdinal < traceProjection.Count)
             traceAnchor = traceProjection.EventOrdinal(traceProjection.StartOrdinal);
@@ -278,7 +280,7 @@ public sealed partial class MainWindow : Window
     {
         if (allowClose) return;
         e.Cancel = true;
-        if (closing || connectionOperation || journalSwitching) return;
+        if (closing || connectionOperation) return;
         closing = true; journalTimer.Stop(); UpdateConnectionState();
         configuration.PropertyChanged -= Configuration_PropertyChanged;
         var incomplete = !await controller.ShutdownAsync(ShowJournalStatus);
