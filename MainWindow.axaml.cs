@@ -174,7 +174,7 @@ public sealed partial class MainWindow : Window
     // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
     private void Browse(bool received, int direction)
     {
-        if (closing || ScriptActive || journalSwitching || receivedProjection is null || traceProjection is null) return;
+        if (closing || journalSwitching || receivedProjection is null || traceProjection is null) return;
         try
         {
             if (direction == 0) { ShowLatest(received); return; }
@@ -217,16 +217,16 @@ public sealed partial class MainWindow : Window
         observedTraceCount = traceAnchor is null ? traceProjection.EndOrdinal : traceProjection.Count;
     }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
-    private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { if (ScriptActive) { e.Handled = true; return; } switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
+    private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
     private bool RecallCommand(int direction) { if (commandHistory.Count == 0) return false; commandHistoryIndex = Math.Clamp(commandHistoryIndex + direction, 0, commandHistory.Count); CommandBox.Text = commandHistoryIndex == commandHistory.Count ? string.Empty : commandHistory[commandHistoryIndex]; CommandBox.CaretIndex = CommandBox.Text?.Length ?? 0; return true; }
     private void SendCommand()
     {
-        if (closing || ScriptActive) return;
+        if (closing || scriptSelecting && !ScriptActive) return;
         var expression = CommandBox.Text ?? string.Empty;
         if (expression.Length == 0) return;
         if (!ByteExpression.TryParse(expression, out var bytes, out var parseError))
         { controller.RecordDiagnostic($"Send rejected: {parseError}", true); return; }
-        if (channel is null) { controller.RecordDiagnostic("Send rejected: no connection requested.", true); return; }
+        if (channel?.Ready != true) { controller.RecordDiagnostic("Send rejected: connection unavailable.", true); return; }
         lastSendUtc = DateTime.UtcNow;
         CheckFailure.IsVisible = false;
         if (controller.Send(bytes))
@@ -235,6 +235,7 @@ public sealed partial class MainWindow : Window
             if (commandHistory.Count > 100) commandHistory.RemoveAt(0);
             commandHistoryIndex = commandHistory.Count; CommandBox.SelectAll();
         }
+        else controller.RecordDiagnostic("Manual send rejected by channel.", true);
     }
     private void SignalsChanged(SerialSignalState state) => Dispatcher.UIThread.Post(() => { if (!closing && channel?.Ready == true) UpdateSignalDisplay(state); });
     private void UpdateSignalDisplay(SerialSignalState? state)
@@ -312,7 +313,8 @@ public sealed partial class MainWindow : Window
     private void UpdateConnectionState()
     {
         var interactive = !closing && !ScriptActive && !scriptSelecting;
-        ConfigurationPanel.IsEnabled = CommunicationsPanel.IsEnabled = TracePanel.IsEnabled = SessionPanel.IsEnabled = interactive;
+        ConfigurationPanel.IsEnabled = SessionPanel.IsEnabled = interactive;
+        CommunicationsPanel.IsEnabled = TracePanel.IsEnabled = !closing;
         RunScriptButton.IsEnabled = interactive && !connectionOperation && !journalSwitching && controller.Recording && controller.JournalState.Complete;
         StopScriptButton.IsEnabled = !closing && scriptCancellation is { IsCancellationRequested: false };
         var ready = channel?.Ready == true;
@@ -324,7 +326,8 @@ public sealed partial class MainWindow : Window
         Title = ready && !string.IsNullOrWhiteSpace(portName) ? $"{portName} - {ApplicationTitle}" : ApplicationTitle;
         ConnectButton.Content = requested ? "Disconnect" : "Connect";
         ConnectButton.IsEnabled = !closing && !connectionOperation && (requested || !journalSwitching || journalReader is not null);
-        SendButton.IsEnabled = !closing && ready;
+        SendButton.IsEnabled = !closing && ready && (!scriptSelecting || ScriptActive);
+        CommandBox.IsEnabled = !closing && (!scriptSelecting || ScriptActive);
         PortBox.IsEnabled = BaudBox.IsEnabled = ParityBox.IsEnabled = DataBitsBox.IsEnabled = StopBitsBox.IsEnabled =
             HandshakeBox.IsEnabled = RtsBox.IsEnabled = DtrBox.IsEnabled = RefreshPortsButton.IsEnabled = !locked;
         if (!ready) UpdateSignalDisplay(null);
