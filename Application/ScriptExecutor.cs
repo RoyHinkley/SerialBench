@@ -12,13 +12,15 @@ public sealed class ScriptExecutor(TerminalController controller)
     public bool Running => Volatile.Read(ref running) != 0;
 
     public async Task<ScriptResult> RunAsync(IReadOnlyList<ScriptCommand> commands,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? scriptName = null)
     {
         if (Interlocked.Exchange(ref running, 1) != 0)
             throw new InvalidOperationException("A script is already running.");
 
         ReceiveExpectation? expectation = null;
         int? expectationLine = null;
+        int expectationMilliseconds = 0;
+        bool expectationReported = false;
         ScriptCommand? current = null;
         var initial = controller.JournalState;
         var reader = controller.Journal;
@@ -32,13 +34,23 @@ public sealed class ScriptExecutor(TerminalController controller)
         {
             void Check()
             {
+                if (expectation is { } pending && !expectationReported && pending.Completion.IsCompleted)
+                {
+                    expectationReported = true;
+                    if (pending.Completion.IsCompletedSuccessfully)
+                        controller.RecordDiagnostic($"Line {expectationLine}: EXPECT satisfied.");
+                    else if (pending.Completion.IsFaulted)
+                        controller.RecordDiagnostic($"Line {expectationLine}: EXPECT timed out after {expectationMilliseconds} ms.", true);
+                    else
+                        controller.RecordDiagnostic($"Line {expectationLine}: EXPECT cancelled.");
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 var state = controller.JournalState;
                 if (state.Lifecycle != JournalLifecycle.Recording || !state.Complete ||
                     state.DroppedCount != initial.DroppedCount || !ReferenceEquals(reader, controller.Journal))
                     throw new InvalidOperationException("Journal unavailable, replaced or incomplete.", state.Failure);
                 if (expectation?.Completion.IsFaulted == true)
-                    throw new InvalidOperationException($"EXPECT on line {expectationLine} failed.",
+                    throw new InvalidOperationException($"EXPECT on line {expectationLine} timed out after {expectationMilliseconds} ms.",
                         expectation.Completion.Exception!.GetBaseException());
             }
 
@@ -71,16 +83,18 @@ public sealed class ScriptExecutor(TerminalController controller)
                     Check();
                     await Task.WhenAny(task, Task.Delay(20));
                 }
+                Check();
                 await task;
                 Check();
             }
 
             Check();
-            controller.RecordDiagnostic("Script started.");
+            controller.RecordDiagnostic(scriptName is null ? "Script started." : $"Script started: {scriptName}");
             foreach (var command in commands)
             {
                 current = command;
                 Check();
+                controller.RecordDiagnostic($"Line {command.Line}: {(command.SourceText.Length == 0 ? command.GetType().Name.ToUpperInvariant() : command.SourceText)}");
                 switch (command)
                 {
                     case ScriptCommand.Set set:
@@ -101,13 +115,19 @@ public sealed class ScriptExecutor(TerminalController controller)
                             throw new InvalidOperationException($"Send {result.Status}; writeRequested={result.WriteRequested}.", result.Failure);
                         break;
                     case ScriptCommand.Wait wait:
-                        await ObserveWait(Task.Delay(wait.Milliseconds, cancellationToken));
+                        using (var delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                        {
+                            try { await ObserveWait(Task.Delay(wait.Milliseconds, delayCancellation.Token)); }
+                            finally { delayCancellation.Cancel(); }
+                        }
                         break;
                     case ScriptCommand.Expect expect:
                         lock (gate)
                         {
                             if (expectation is not null) throw new InvalidOperationException("EXPECT already outstanding.");
                             expectationLine = expect.Line;
+                            expectationMilliseconds = expect.Milliseconds;
+                            expectationReported = false;
                             expectation = new ReceiveExpectation(expect.Payload.Span,
                                 TimeSpan.FromMilliseconds(expect.Milliseconds), cancellationToken);
                         }
@@ -137,8 +157,13 @@ public sealed class ScriptExecutor(TerminalController controller)
         }
         catch (Exception e)
         {
-            var message = current is null ? e.Message :
-                $"Line {current.Line} ({current.GetType().Name.ToUpperInvariant()}): {e.Message}";
+            var expectationFailed = expectation?.Completion.IsFaulted == true;
+            var message = expectationFailed
+                ? $"{e.Message} (while executing line {current?.Line}: {current?.GetType().Name.ToUpperInvariant()})."
+                : current is null ? e.Message :
+                    $"Line {current.Line} ({current.GetType().Name.ToUpperInvariant()}): {e.Message}";
+            if (expectation is not null && !expectationReported)
+                controller.RecordDiagnostic($"Line {expectationLine}: EXPECT abandoned at script termination.");
             controller.RecordDiagnostic($"Script terminated: {message}", true);
             return new ScriptResult(false, current?.Line, message);
         }
