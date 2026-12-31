@@ -85,7 +85,7 @@ The separate operator-controlled data log remains a live receive sink, not a ses
 
 ### Phase 2 — configuration and workflow
 
-Define named profiles / connection names and their lifecycle, persistence semantics, then redesign the configuration UI around that workflow. A flyout/drawer is favored over permanently dedicating substantial main-window space to configuration. Do not design the pane first and force profiles into it.
+Define named profiles / connection names and their lifecycle, persistence semantics, then redesign the configuration UI around that workflow. Use a flyout/drawer rather than permanently dedicating substantial main-window space to configuration; side-by-side instances establish the practical need. Check-specific option visibility and naming must follow the selected check method; hide check options when None is selected. Review Timing versus Transmit pacing terminology for clarity to unfamiliar operators. Do not design the pane first and force profiles into it.
 
 Distinguish physical port settings, protocol/framing settings, genuine device-required transmit pacing, empirically tuned receive-silence values, and host-side polling/throttling policy. Device-required pacing belongs in communications configuration; host polling frequency does not.
 
