@@ -22,6 +22,11 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer journalTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly List<string> commandHistory = [];
     private readonly TerminalController controller;
+    private readonly ScriptExecutor scriptExecutor;
+    private CancellationTokenSource? scriptCancellation;
+    private Task<ScriptResult>? scriptRun;
+    private bool scriptSelecting;
+    private bool ScriptActive => scriptCancellation is not null;
     private SerialChannel? channel => controller.Channel;
     private bool connectionOperation, closing, allowClose, journalSwitching;
     private JournalReader? journalReader;
@@ -35,6 +40,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         controller = new TerminalController(configuration);
+        scriptExecutor = new ScriptExecutor(controller);
         controller.SignalsChanged += SignalsChanged;
         DataContext = configuration; InitializeComponent();
         BaudBox.ItemsSource = new[] { 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 };
@@ -54,7 +60,7 @@ public sealed partial class MainWindow : Window
     private static int PortSortKey(string p) => p.StartsWith("COM", StringComparison.OrdinalIgnoreCase) && int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue;
     private async void Connect_Click(object? sender, RoutedEventArgs eventArgs)
     {
-        if (closing || connectionOperation || (journalSwitching && journalReader is null)) return;
+        if (closing || ScriptActive || connectionOperation || (journalSwitching && journalReader is null)) return;
         connectionOperation = true;
         UpdateConnectionState();
         try { await controller.ToggleConnectionAsync(); }
@@ -63,7 +69,7 @@ public sealed partial class MainWindow : Window
 
     private async Task NewJournalAsync()
     {
-        if (closing || journalSwitching) return;
+        if (closing || ScriptActive || journalSwitching) return;
         journalSwitching = true;
         try { await controller.NewJournalAsync(settings.ResolvedLogFolder); if (!closing) RefreshJournalPresentation(); }
         catch (Exception e) { ShowJournalStatus($"Cannot create session: {e.Message}"); }
@@ -72,7 +78,7 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenJournalAsync(string path)
     {
-        if (closing || journalSwitching) return;
+        if (closing || ScriptActive || journalSwitching) return;
         journalSwitching = true;
         try { await controller.OpenJournalAsync(path); if (!closing) RefreshJournalPresentation(); }
         finally { journalSwitching = false; UpdateConnectionState(); }
@@ -97,7 +103,7 @@ public sealed partial class MainWindow : Window
     private async void NewJournal_Click(object? sender, RoutedEventArgs e) => await NewJournalAsync();
     private async void OpenJournal_Click(object? sender, RoutedEventArgs e)
     {
-        if (closing) return;
+        if (closing || ScriptActive) return;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -106,7 +112,7 @@ public sealed partial class MainWindow : Window
                 AllowMultiple = false,
                 FileTypeFilter = [new FilePickerFileType("SerialBench sessions") { Patterns = ["*.sbss"] }]
             });
-            if (!closing && files.Count != 0 && files[0].TryGetLocalPath() is { } path)
+            if (!closing && !ScriptActive && files.Count != 0 && files[0].TryGetLocalPath() is { } path)
                 await OpenJournalAsync(path);
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot open session: {ex.Message}"); }
@@ -168,7 +174,7 @@ public sealed partial class MainWindow : Window
     // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
     private void Browse(bool received, int direction)
     {
-        if (closing || journalSwitching || receivedProjection is null || traceProjection is null) return;
+        if (closing || ScriptActive || journalSwitching || receivedProjection is null || traceProjection is null) return;
         try
         {
             if (direction == 0) { ShowLatest(received); return; }
@@ -211,11 +217,11 @@ public sealed partial class MainWindow : Window
         observedTraceCount = traceAnchor is null ? traceProjection.EndOrdinal : traceProjection.Count;
     }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
-    private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
+    private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { if (ScriptActive) { e.Handled = true; return; } switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
     private bool RecallCommand(int direction) { if (commandHistory.Count == 0) return false; commandHistoryIndex = Math.Clamp(commandHistoryIndex + direction, 0, commandHistory.Count); CommandBox.Text = commandHistoryIndex == commandHistory.Count ? string.Empty : commandHistory[commandHistoryIndex]; CommandBox.CaretIndex = CommandBox.Text?.Length ?? 0; return true; }
     private void SendCommand()
     {
-        if (closing) return;
+        if (closing || ScriptActive) return;
         var expression = CommandBox.Text ?? string.Empty;
         if (expression.Length == 0) return;
         if (!ByteExpression.TryParse(expression, out var bytes, out var parseError))
@@ -259,8 +265,55 @@ public sealed partial class MainWindow : Window
     }
 
     private void ApplyDiagnosticWordWrap() { DiagnosticsBox.TextWrapping = configuration.DiagnosticWordWrap ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap; DiagnosticsBox.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, configuration.DiagnosticWordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto); }
+    private async void RunScript_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing || ScriptActive || scriptSelecting || connectionOperation || journalSwitching) return;
+        scriptSelecting = true;
+        UpdateConnectionState();
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Run SerialBench script",
+                AllowMultiple = false
+            });
+            if (closing || files.Count == 0) return;
+            using var stream = await files[0].OpenReadAsync();
+            using var reader = new StreamReader(stream);
+            var commands = ScriptParser.Parse(await reader.ReadToEndAsync());
+            if (closing) return;
+            scriptCancellation = new CancellationTokenSource();
+            ScriptStatus.Text = $"Running {files[0].Name}...";
+            UpdateConnectionState();
+            scriptRun = scriptExecutor.RunAsync(commands, scriptCancellation.Token);
+            var result = await scriptRun;
+            ScriptStatus.Text = result.Message;
+        }
+        catch (Exception ex) { ScriptStatus.Text = ex.Message; }
+        finally
+        {
+            scriptRun = null;
+            scriptCancellation?.Dispose();
+            scriptCancellation = null;
+            scriptSelecting = false;
+            UpdateConnectionState();
+        }
+    }
+
+    private void StopScript_Click(object? sender, RoutedEventArgs e)
+    {
+        if (scriptCancellation is null) return;
+        scriptCancellation.Cancel();
+        ScriptStatus.Text = "Stopping script...";
+        UpdateConnectionState();
+    }
+
     private void UpdateConnectionState()
     {
+        var interactive = !closing && !ScriptActive && !scriptSelecting;
+        ConfigurationPanel.IsEnabled = CommunicationsPanel.IsEnabled = TracePanel.IsEnabled = SessionPanel.IsEnabled = interactive;
+        RunScriptButton.IsEnabled = interactive && !connectionOperation && !journalSwitching && controller.Recording && controller.JournalState.Complete;
+        StopScriptButton.IsEnabled = !closing && scriptCancellation is { IsCancellationRequested: false };
         var ready = channel?.Ready == true;
         var requested = channel?.ConnectionRequested == true;
         var portName = channel?.PortSettings.PortName;
@@ -281,7 +334,10 @@ public sealed partial class MainWindow : Window
         if (allowClose) return;
         e.Cancel = true;
         if (closing || connectionOperation) return;
-        closing = true; journalTimer.Stop(); UpdateConnectionState();
+        closing = true; UpdateConnectionState();
+        scriptCancellation?.Cancel();
+        if (scriptRun is { } running) await running;
+        journalTimer.Stop();
         configuration.PropertyChanged -= Configuration_PropertyChanged;
         var incomplete = !await controller.ShutdownAsync(ShowJournalStatus);
         controller.SignalsChanged -= SignalsChanged;
