@@ -160,11 +160,13 @@ public sealed class ScriptExecutor(TerminalController controller)
         catch (Exception e)
         {
             var expectationFailed = expectation?.Completion.IsFaulted == true;
-            var message = expectationFailed
+            var message = cancellationToken.IsCancellationRequested && (e is OperationCanceledException || e.InnerException is OperationCanceledException)
+                ? current is null ? "Script stopped by user." : $"Script stopped by user at line {current.Line} ({current.GetType().Name.ToUpperInvariant()})."
+                : expectationFailed
                 ? $"Script stopped: Line {expectationLine} (EXPECT) timed out after {expectationMilliseconds} ms during line {current?.Line} ({current?.GetType().Name.ToUpperInvariant()})."
                 : current is null ? $"Script stopped: {e.Message}" :
                     $"Script stopped at line {current.Line} ({current.GetType().Name.ToUpperInvariant()}): {e.Message}";
-            if (expectationFailed && e.Message.Contains("operation outcome:", StringComparison.OrdinalIgnoreCase))
+            if (e.Message.Contains("operation outcome:", StringComparison.OrdinalIgnoreCase))
                 message += $" {e.Message}";
             if (expectation is not null && !expectationReported)
                 controller.RecordDiagnostic($"Line {expectationLine}: EXPECT abandoned at script termination.");
