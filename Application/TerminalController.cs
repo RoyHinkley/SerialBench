@@ -80,6 +80,9 @@ public sealed class TerminalController
         finally { ConnectionOperation = false; }
     }
 
+    public void ApplySetting(ConfigurationSetter.Setting setting) =>
+        setting.Apply(configuration, PhysicalSettingsLocked);
+
     public bool PhysicalSettingsLocked => ConnectionOperation || channel?.ConnectionRequested == true;
 
     public event Action<ReceivedData>? DataReceived;
