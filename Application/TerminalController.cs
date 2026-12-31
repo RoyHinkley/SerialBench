@@ -26,20 +26,28 @@ public sealed class TerminalController
         this.configuration = configuration;
         configuration.PropertyChanged += ConfigurationPropertyChanged;
         configuration.Changed += Configuration_Changed;
+        configuration.PhysicalSettingsLocked = () => PhysicalSettingsLocked;
     }
     private void ConfigurationPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (IsTimingProperty(e.PropertyName)) ApplyTimingConfiguration();
         else if (IsProtocolProperty(e.PropertyName)) ApplyProtocolConfiguration();
     }
-    public async Task ToggleConnectionAsync()
+    public Task<bool> ToggleConnectionAsync() =>
+        channel?.ConnectionRequested == true ? DisconnectAsync() : ConnectAsync();
+
+    /// <summary>Requests connection; the result is the channel operation result, not a guarantee of continuing availability.</summary>
+    public async Task<bool> ConnectAsync()
     {
-        if (ConnectionOperation) return;
-        if (channel?.ConnectionRequested != true)
+        if (ConnectionOperation) return false;
+        if (channel?.ConnectionRequested == true) return true;
+        ConnectionOperation = true;
+        try
         {
             if (!configuration.TryCreateChannelConfiguration(out var cfg, out var error))
             {
-                journal.EnqueueDiagnostic(error!, true); return;
+                journal.EnqueueDiagnostic(error!, true);
+                return false;
             }
             journal.EnqueueDiagnostic($"Connection configuration: {configuration.Describe()}");
             if (channel is null)
@@ -48,6 +56,7 @@ public sealed class TerminalController
                 channel.Trace += CaptureTrace;
                 channel.Error += CaptureTrace;
                 channel.SignalsChanged += ForwardSignals;
+                channel.DataReceived += ForwardReceived;
             }
             else
             {
@@ -55,17 +64,34 @@ public sealed class TerminalController
                 ApplyTimingConfiguration();
                 channel.StageProtocolSettings(cfg.ProtocolSettings);
             }
+            return await Task.Run(channel.Connect);
         }
-        var current = channel!;
-        ConnectionOperation = true;
-        try
-        {
-            if (current.ConnectionRequested) await Task.Run(current.Disconnect);
-            else await Task.Run(current.Connect);
-        }
-        catch (Exception e) { journal.EnqueueDiagnostic($"Connection operation failed: {e}", true); }
+        catch (Exception e) { journal.EnqueueDiagnostic($"Connection operation failed: {e}", true); return false; }
         finally { ConnectionOperation = false; }
     }
+
+    public async Task<bool> DisconnectAsync()
+    {
+        if (ConnectionOperation) return false;
+        if (channel?.ConnectionRequested != true) return true;
+        ConnectionOperation = true;
+        try { return await Task.Run(channel.Disconnect); }
+        catch (Exception e) { journal.EnqueueDiagnostic($"Disconnection failed: {e}", true); return false; }
+        finally { ConnectionOperation = false; }
+    }
+
+    public bool PhysicalSettingsLocked => ConnectionOperation || channel?.ConnectionRequested == true;
+
+    public event Action<ReceivedData>? DataReceived;
+    private void ForwardReceived(ReceivedData data) => DataReceived?.Invoke(data);
+
+    public Task<TransmissionResult> SendAsync(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        if (channel is null) throw new InvalidOperationException("No channel has been created.");
+        return channel.CommandAsync(bytes);
+    }
+
     public bool Send(byte[] bytes)
     {
         if (channel is null)
@@ -141,6 +167,7 @@ public sealed class TerminalController
     {
         configuration.PropertyChanged -= ConfigurationPropertyChanged;
         configuration.Changed -= Configuration_Changed;
+        configuration.PhysicalSettingsLocked = null;
         if (channel is not { } current) return true;
         try
         {
@@ -158,6 +185,7 @@ public sealed class TerminalController
             current.Trace -= CaptureTrace;
             current.Error -= CaptureTrace;
             current.SignalsChanged -= ForwardSignals;
+            current.DataReceived -= ForwardReceived;
         }
     }
 }
