@@ -285,7 +285,8 @@ public sealed partial class MainWindow : Window
             scriptCancellation = new CancellationTokenSource();
             ScriptStatus.Text = $"Running {files[0].Name}...";
             UpdateConnectionState();
-            scriptRun = scriptExecutor.RunAsync(commands, scriptCancellation.Token, files[0].Name);
+            scriptRun = scriptExecutor.RunAsync(commands, scriptCancellation.Token, files[0].Name,
+                progress => ScriptStatus.Text = progress);
             var result = await scriptRun;
             ScriptStatus.Text = result.Message;
         }
