@@ -8,7 +8,8 @@
     <AssemblyName>SerialBench</AssemblyName>
     <RootNamespace>SerialBench</RootNamespace>
     <ApplicationIcon>SerialBench.ico</ApplicationIcon>
-    <UseSerialCommunicationsSource Condition="'$(UseSerialCommunicationsSource)' == ''">true</UseSerialCommunicationsSource>
+    <UseSerialCommunicationsSource Condition="'$(UseSerialCommunicationsSource)' == '' and '$(SolutionName)' == 'SerialBench.Development'">true</UseSerialCommunicationsSource>
+    <UseSerialCommunicationsSource Condition="'$(UseSerialCommunicationsSource)' == ''">false</UseSerialCommunicationsSource>
     <SerialCommunicationsVersion Condition="'$(SerialCommunicationsVersion)' == ''">0.0.0-dev.267</SerialCommunicationsVersion>
   </PropertyGroup>
 
