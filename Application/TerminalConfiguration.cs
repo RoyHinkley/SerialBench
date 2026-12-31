@@ -200,5 +200,20 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
     private static string StopBitsAbbreviation(SerialStopBits value) => value switch { SerialStopBits.One => "1", SerialStopBits.OnePointFive => "1.5", SerialStopBits.Two => "2", _ => value.ToString() };
     private static bool TryHex16(string text, string name, out ushort value, out string? error) { if (ushort.TryParse(NormalizeHex(text), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value)) { error = null; return true; } error = $"Invalid {name}: '{text}'. Enter 1-4 hexadecimal digits."; return false; }
     private static string NormalizeHex(string? text) { var value = text?.Trim() ?? string.Empty; return value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? value[2..] : value; }
-    private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) { if (EqualityComparer<T>.Default.Equals(field, value)) return; var oldValue = field; field = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName)); Changed?.Invoke(this, new ConfigurationChangedEventArgs(propertyName!, oldValue, value)); }
+    internal Func<bool>? PhysicalSettingsLocked { get; set; }
+
+    public static bool IsPhysicalSetting(string? name) => name is
+        nameof(PortName) or nameof(BaudRate) or nameof(Parity) or nameof(DataBits) or
+        nameof(StopBits) or nameof(Handshake) or nameof(RtsEnable) or nameof(DtrEnable);
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        if (IsPhysicalSetting(propertyName) && PhysicalSettingsLocked?.Invoke() == true)
+            throw new InvalidOperationException("Physical settings cannot change while connection intent is active.");
+        var oldValue = field;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        Changed?.Invoke(this, new ConfigurationChangedEventArgs(propertyName!, oldValue, value));
+    }
 }
