@@ -29,12 +29,12 @@ jobs:
 
       - name: Restore
         working-directory: SerialBench
-        run: dotnet restore "SerialBench.sln"
+        run: dotnet restore "SerialBench.sln" -p:UseSerialCommunicationsSource=true
 
       - name: Build
         working-directory: SerialBench
-        run: dotnet build "SerialBench.sln" --configuration Release --no-restore
+        run: dotnet build "SerialBench.sln" -p:UseSerialCommunicationsSource=true --configuration Release --no-restore
 
       - name: Test
         working-directory: SerialBench
-        run: dotnet test "SerialBench.sln" --configuration Release --no-build
+        run: dotnet test "SerialBench.sln" -p:UseSerialCommunicationsSource=true --configuration Release --no-build
