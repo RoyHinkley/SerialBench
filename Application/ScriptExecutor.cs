@@ -12,7 +12,7 @@ public sealed class ScriptExecutor(TerminalController controller)
     public bool Running => Volatile.Read(ref running) != 0;
 
     public async Task<ScriptResult> RunAsync(IReadOnlyList<ScriptCommand> commands,
-        CancellationToken cancellationToken = default, string? scriptName = null)
+        CancellationToken cancellationToken = default, string? scriptName = null, Action<string>? reportProgress = null)
     {
         if (Interlocked.Exchange(ref running, 1) != 0)
             throw new InvalidOperationException("A script is already running.");
@@ -94,7 +94,9 @@ public sealed class ScriptExecutor(TerminalController controller)
             {
                 current = command;
                 Check();
-                controller.RecordDiagnostic($"Line {command.Line}: {(command.SourceText.Length == 0 ? command.GetType().Name.ToUpperInvariant() : command.SourceText)}");
+                var progress = $"Line {command.Line}: {(command.SourceText.Length == 0 ? command.GetType().Name.ToUpperInvariant() : command.SourceText)}";
+                controller.RecordDiagnostic(progress);
+                reportProgress?.Invoke(progress);
                 switch (command)
                 {
                     case ScriptCommand.Set set:
