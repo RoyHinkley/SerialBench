@@ -22,7 +22,8 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer journalTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly List<string> commandHistory = [];
     private SessionJournalCapture? journal;
-    private SerialChannel? channel;
+    private readonly TerminalController controller;
+    private SerialChannel? channel => controller.Channel;
     private bool connectionOperation, closing, allowClose;
     private long lastFlush = Environment.TickCount64;
     private int commandHistoryIndex;
@@ -30,13 +31,14 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        controller = new TerminalController(configuration, () => journal);
+        controller.SignalsChanged += SignalsChanged;
         DataContext = configuration; InitializeComponent();
         BaudBox.ItemsSource = new[] { 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 };
         ParityBox.ItemsSource = Enum.GetValues<SerialParity>(); DataBitsBox.ItemsSource = new[] { 5, 6, 7, 8 }; StopBitsBox.ItemsSource = new[] { SerialStopBits.One, SerialStopBits.OnePointFive, SerialStopBits.Two };
         HandshakeBox.ItemsSource = Enum.GetValues<SerialHandshake>(); ReceivedFormatBox.ItemsSource = new[] { ReceivedDataFormat.Text, ReceivedDataFormat.Bytes };
         FrameLayoutBox.ItemsSource = Enum.GetValues<FrameLayout>(); CheckKindBox.ItemsSource = Enum.GetValues<MessageCheckKind>();
         configuration.PropertyChanged += Configuration_PropertyChanged;
-        configuration.Changed += Configuration_Changed;
         RefreshPorts(); ApplyDiagnosticWordWrap(); UpdateSignalDisplay(null);
         NewJournal();
         UpdateConnectionState();
@@ -50,42 +52,12 @@ public sealed partial class MainWindow : Window
     private async void Connect_Click(object? sender, RoutedEventArgs eventArgs)
     {
         if (closing || connectionOperation) return;
-        if (channel?.ConnectionRequested != true)
-        {
-            if (journal is null || journal.Failure is not null) return;
-            if (!configuration.TryCreateChannelConfiguration(out var cfg, out var error))
-            {
-                journal.EnqueueDiagnostic(error!, true); return;
-            }
-            journal.EnqueueDiagnostic($"Connection configuration: {configuration.Describe()}");
-            if (channel is null)
-            {
-                channel = new SerialChannel(cfg!);
-                channel.Trace += CaptureTrace;
-                channel.Error += CaptureTrace;
-                channel.SignalsChanged += SignalsChanged;
-            }
-            else
-            {
-                channel.PortSettings = cfg!.PortSettings;
-                ApplyTimingConfiguration();
-                channel.StageProtocolSettings(cfg.ProtocolSettings);
-            }
-        }
-        var current = channel!;
         connectionOperation = true;
         UpdateConnectionState();
-        try
-        {
-            if (current.ConnectionRequested) await Task.Run(current.Disconnect);
-            else await Task.Run(current.Connect);
-        }
-        catch (Exception e) { journal?.EnqueueDiagnostic($"Connection operation failed: {e}", true); }
+        try { await controller.ToggleConnectionAsync(); }
         finally { connectionOperation = false; UpdateConnectionState(); }
     }
 
-    // These callbacks are deliberately independent of the UI and file I/O.
-    private void CaptureTrace(TraceRecord record) => journal?.Enqueue(record);
     private void NewJournal()
     {
         try { OpenJournal(SessionWorkspace.CreateAutomaticPath(settings.ResolvedLogFolder, DateTime.Now)); }
@@ -223,7 +195,7 @@ public sealed partial class MainWindow : Window
         if (channel is null) { journal.EnqueueDiagnostic("Send rejected: no connection requested.", true); return; }
         lastSendUtc = DateTime.UtcNow;
         CheckFailure.IsVisible = false;
-        if (channel.Command(bytes))
+        if (controller.Send(bytes))
         {
             commandHistory.Add(expression);
             if (commandHistory.Count > 100) commandHistory.RemoveAt(0);
@@ -251,8 +223,6 @@ public sealed partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(TerminalConfiguration.DiagnosticWordWrap)) Dispatcher.UIThread.Post(ApplyDiagnosticWordWrap);
         else if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)) ApplyTraceFilter();
-        else if (IsTimingProperty(e.PropertyName)) ApplyTimingConfiguration();
-        else if (IsProtocolProperty(e.PropertyName)) ApplyProtocolConfiguration();
         else if (e.PropertyName == nameof(TerminalConfiguration.ReceivedDataFormat))
         {
             if (journal is { } current)
@@ -260,44 +230,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static bool IsTimingProperty(string? propertyName) => propertyName is
-        nameof(TerminalConfiguration.MillisecondsBetweenMessages) or nameof(TerminalConfiguration.MillisecondsBetweenBytes) or
-        nameof(TerminalConfiguration.MaximumMillisecondsSilenceInMessage);
-
-    private void ApplyTimingConfiguration()
-    {
-        if (this.channel is not { } channel) return;
-        channel.MillisecondsBetweenMessages = configuration.MillisecondsBetweenMessages;
-        channel.MillisecondsBetweenBytes = configuration.MillisecondsBetweenBytes;
-        channel.MaximumMillisecondsSilenceInMessage = configuration.MaximumMillisecondsSilenceInMessage;
-    }
-
-    private static bool IsProtocolProperty(string? propertyName) => propertyName is
-        nameof(TerminalConfiguration.FrameLayout) or nameof(TerminalConfiguration.StartExpression) or
-        nameof(TerminalConfiguration.EndExpression) or nameof(TerminalConfiguration.CheckKind) or
-        nameof(TerminalConfiguration.CrcPolynomial) or nameof(TerminalConfiguration.CrcInitialValue) or
-        nameof(TerminalConfiguration.CrcExpectedResidue) or nameof(TerminalConfiguration.CrcPostInvert) or
-        nameof(TerminalConfiguration.CrcMsBitFirst) or nameof(TerminalConfiguration.CrcMsByteFirst) or
-        nameof(TerminalConfiguration.SuppressCrcErrors);
-
-    private void ApplyProtocolConfiguration()
-    {
-        if (this.channel is not { } channel) return;
-        if (!configuration.TryCreateProtocolSettings(out var protocol, out var error))
-        {
-            journal?.EnqueueDiagnostic($"Protocol configuration not applied: {error}", true);
-            return;
-        }
-        channel.StageProtocolSettings(protocol!);
-    }
-
-    private void Configuration_Changed(object? sender, ConfigurationChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)
-            or nameof(TerminalConfiguration.DiagnosticWordWrap) or nameof(TerminalConfiguration.ReceivedDataFormat)) return;
-        journal?.EnqueueDiagnostic($"Configuration changed: {e.PropertyName}: {FormatConfigurationValue(e.OldValue)} -> {FormatConfigurationValue(e.NewValue)}");
-    }
-    private static string FormatConfigurationValue(object? value) => value switch { null => "(null)", string text => $"\"{text}\"", bool b => b ? "true" : "false", _ => value.ToString() ?? "(null)" };
     private void ApplyDiagnosticWordWrap() { DiagnosticsBox.TextWrapping = configuration.DiagnosticWordWrap ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap; DiagnosticsBox.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, configuration.DiagnosticWordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto); }
     private void UpdateConnectionState()
     {
@@ -324,27 +256,8 @@ public sealed partial class MainWindow : Window
         if (closing || connectionOperation) return;
         closing = true; journalTimer.Stop(); UpdateConnectionState();
         configuration.PropertyChanged -= Configuration_PropertyChanged;
-        configuration.Changed -= Configuration_Changed;
-        var incomplete = false;
-        if (channel is { } current)
-        {
-            try
-            {
-                await Task.Run(current.Dispose).WaitAsync(TimeSpan.FromSeconds(8));
-                await current.NotificationDeliveryCompleted.WaitAsync(TimeSpan.FromSeconds(3));
-            }
-            catch (Exception ex)
-            {
-                incomplete = true;
-                journal?.EnqueueDiagnostic($"Channel shutdown/notification drain incomplete: {ex.Message}", true);
-            }
-            finally
-            {
-                current.Trace -= CaptureTrace;
-                current.Error -= CaptureTrace;
-                current.SignalsChanged -= SignalsChanged;
-            }
-        }
+        var incomplete = !await controller.ShutdownAsync();
+        controller.SignalsChanged -= SignalsChanged;
         journal?.Dispose();
         try { configuration.SaveLast(); } catch { }
         allowClose = true;
