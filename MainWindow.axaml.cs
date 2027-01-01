@@ -251,7 +251,16 @@ public sealed partial class MainWindow : Window
     private void DebugFilterViewport(int sequence, string phase)
     {
         var scroll = DiagnosticsBox.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
-        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] {phase}: offset={scroll?.Offset.Y:F3}, viewport={scroll?.Viewport.Height:F3}, extent={scroll?.Extent.Height:F3}, anchor={CaptureAnchor(false)}");
+        var anchor = CaptureAnchor(false);
+        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] {phase}: offset={scroll?.Offset.Y:F3}, viewport={scroll?.Viewport.Height:F3}, extent={scroll?.Extent.Height:F3}, anchor={anchor}");
+        if (anchor is { } saved && traceMap is { } map &&
+            map.Resolve(new SessionTextPosition(saved.Position.RecordOrdinal, 0)) is int start)
+        {
+            var end = map.Text.IndexOf('\n', start);
+            if (end < 0) end = map.Text.Length;
+            var snippet = map.Text.Substring(start, Math.Min(160, end - start)).TrimEnd('\r');
+            System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] {phase} record: {snippet}");
+        }
     }
 
     private void ApplyTraceFilter()
