@@ -16,6 +16,10 @@ public sealed class AppSettings
     /// </summary>
     public string LogFolder { get; set; } = "Logs";
 
+    public string ScriptFolder { get; set; } = "Scripts";
+    public string ProfileFolder { get; set; } = "Profiles";
+    public string? LastProfileName { get; set; }
+
     public string LogFilePrefix { get; set; } = "serialbench-";
 
     public int LogFilesToKeep { get; set; } = 25;
@@ -25,6 +29,9 @@ public sealed class AppSettings
     public string ResolvedLogFolder => Path.IsPathRooted(LogFolder)
         ? Path.GetFullPath(LogFolder)
         : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, LogFolder));
+
+    public string ResolvedScriptFolder => Path.GetFullPath(ScriptFolder, AppContext.BaseDirectory);
+    public string ResolvedProfileFolder => Path.GetFullPath(ProfileFolder, AppContext.BaseDirectory);
 
     public static AppSettings Load()
     {
@@ -55,6 +62,8 @@ public sealed class AppSettings
     {
         if (string.IsNullOrWhiteSpace(LogFolder))
             LogFolder = "Logs";
+        if (string.IsNullOrWhiteSpace(ScriptFolder)) ScriptFolder = "Scripts";
+        if (string.IsNullOrWhiteSpace(ProfileFolder)) ProfileFolder = "Profiles";
         if (string.IsNullOrWhiteSpace(LogFilePrefix))
             LogFilePrefix = "serialbench-";
         LogFilesToKeep = Math.Max(1, LogFilesToKeep);

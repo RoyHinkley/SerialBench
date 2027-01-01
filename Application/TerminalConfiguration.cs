@@ -125,7 +125,8 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
         return loaded;
     }
 
-    public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
+    internal string SnapshotJson() => JsonSerializer.Serialize(this, JsonOptions);
+    public void Save(string path) => File.WriteAllText(path, SnapshotJson());
     public void SaveLast() => Save(LastConfigurationPath);
 
     public string Describe()
