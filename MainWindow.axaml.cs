@@ -179,6 +179,14 @@ public sealed partial class MainWindow : Window
         var layout = presenter.TextLayout;
         var hit = layout.HitTestPoint(new Point(0, Math.Max(0, -origin.Value.Y)));
         var index = Math.Clamp(hit.TextPosition, 0, map.Text.Length);
+        // Prefer the first complete rendered line over a clipped preceding line.
+        var line = layout.HitTestTextPosition(index);
+        if (origin.Value.Y + line.Y < -SessionViewport.LayoutTolerance &&
+            origin.Value.Y + line.Bottom + line.Height <= scroll.Viewport.Height)
+        {
+            var next = layout.HitTestPoint(new Point(0, line.Bottom + line.Height / 2));
+            index = Math.Clamp(next.TextPosition, 0, map.Text.Length);
+        }
         var position = map.Capture(index);
         return position is null ? null : new ViewAnchor(position.Value,
             origin.Value.Y + layout.HitTestTextPosition(index).Y);
