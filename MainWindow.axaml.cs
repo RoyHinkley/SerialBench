@@ -35,7 +35,6 @@ public sealed partial class MainWindow : Window
     private int observedRxCount, observedTraceCount;
     private int? traceAnchor;
     private int commandHistoryIndex;
-    private DateTime lastSendUtc;
 
     public MainWindow()
     {
@@ -90,7 +89,6 @@ public sealed partial class MainWindow : Window
         receivedProjection = new ReceivedSessionProjection(journalReader);
         traceProjection = new TraceSessionProjection(journalReader);
         traceAnchor = null;
-        CheckFailure.IsVisible = false;
         LogFileBox.Text = journalReader.Path;
         traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
         ShowLatest(true);
@@ -123,6 +121,7 @@ public sealed partial class MainWindow : Window
     private void RefreshPublishedJournal()
     {
         UpdateConnectionState();
+        CheckFailure.IsVisible = controller.LatestReceiveCheckFailed;
         if (journalSwitching) return;
         try
         {
@@ -142,8 +141,6 @@ public sealed partial class MainWindow : Window
             if (followTrace && traceCount != observedTraceCount) ShowLatest(false);
             observedRxCount = rxCount;
             observedTraceCount = traceCount;
-            if (journalReader.LatestInvalidReceiveUtc != default && journalReader.LatestInvalidReceiveUtc >= lastSendUtc)
-                CheckFailure.IsVisible = true;
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot read session: {ex.Message}"); }
     }
@@ -227,8 +224,6 @@ public sealed partial class MainWindow : Window
         if (!ByteExpression.TryParse(expression, out var bytes, out var parseError))
         { controller.RecordDiagnostic($"Send rejected: {parseError}", true); return; }
         if (channel?.Ready != true) { controller.RecordDiagnostic("Send rejected: connection unavailable.", true); return; }
-        lastSendUtc = DateTime.UtcNow;
-        CheckFailure.IsVisible = false;
         if (controller.Send(bytes))
         {
             commandHistory.Add(expression);
