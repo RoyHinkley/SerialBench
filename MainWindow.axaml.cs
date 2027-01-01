@@ -169,8 +169,6 @@ public sealed partial class MainWindow : Window
         }
         var geometry = wasHidden ? lastViewport ?? current : current;
         var arrivalAnchor = wasHidden ? lastAnchor : CaptureAnchor(received);
-        if (count != previousCount || wasHidden || geometry.Value.State != lastViewport?.State)
-            DebugViewport(received, $"before: count={previousCount}->{count}, stagedEnd={end}, hidden={wasHidden}, decision={geometry.Value.State}", geometry);
         if (wasHidden)
         {
             wasHidden = false;
@@ -203,27 +201,9 @@ public sealed partial class MainWindow : Window
             MaintainVisibleWindow(received);
         UpdateTrailingSpace(received);
         var result = GetViewport(box, received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal, count);
-        if (count != previousCount || result?.State != geometry.Value.State)
-            DebugViewport(received, "after refresh", result);
         lastViewport = result;
         lastAnchor = CaptureAnchor(received);
         return true;
-    }
-
-    [System.Diagnostics.Conditional("DEBUG")]
-    private void DebugViewport(bool received, string phase, SessionViewport? geometry)
-    {
-        var box = received ? ReceivedBox : DiagnosticsBox;
-        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
-        var presenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
-        var end = received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal;
-        var count = received ? receivedProjection!.Count : traceProjection!.Count;
-        var actual = GetViewport(box, end, count);
-        System.Diagnostics.Debug.WriteLine(
-            $"[Viewport {(received ? "RX" : "Trace")}] {phase}: " +
-            $"offset={scroll?.Offset.Y:F3}, height={scroll?.Viewport.Height:F3}, extent={scroll?.Extent.Height:F3}, " +
-            $"origin={(scroll is null ? null : presenter?.TranslatePoint(new Point(0, 0), scroll)?.Y):F3}, " +
-            $"tail={actual?.TailEnd:F3}, actual={actual?.State}, decisionTail={geometry?.TailEnd:F3}, decisionHeight={geometry?.Height:F3}");
     }
 
     private static SessionViewport? GetViewport(TextBox box, int end, int count)
@@ -385,10 +365,8 @@ public sealed partial class MainWindow : Window
                     var scale = TopLevel.GetTopLevel(box)?.RenderScaling ?? 1.0;
                     var target = Math.Ceiling((textPresenter.TextLayout.Height - scroll.Viewport.Height) * scale) / scale;
                     var requested = Math.Max(end ? 0 : scroll.Offset.Y, target);
-                    DebugViewport(received, $"align: end={end}, followVisibleTail={followVisibleTail}, origin={origin.Y:F3}, textHeight={textPresenter.TextLayout.Height:F3}, requested={requested:F3}", null);
                     scroll.Offset = new Vector(scroll.Offset.X, requested);
                     box.UpdateLayout();
-                    DebugViewport(received, "after offset assignment and layout", null);
                 }
             }
         }
@@ -402,35 +380,6 @@ public sealed partial class MainWindow : Window
                     DispatcherPriority.Background);
         }
     }
-    // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
-    private void Browse(bool received, int direction)
-    {
-        if (closing || journalSwitching || receivedProjection is null || traceProjection is null) return;
-        try
-        {
-            if (direction == 0) { ShowLatest(received); return; }
-            var start = received ? receivedProjection.StartOrdinal : traceProjection.StartOrdinal;
-            var end = received ? receivedProjection.EndOrdinal : traceProjection.EndOrdinal;
-            var count = received ? receivedProjection.Count : traceProjection.Count;
-            if (count == 0 || (direction < 0 ? start == 0 : end == count)) return;
-            var target = direction < 0 ? start - 1 : end;
-            if (received) receivedProjection.EnsureVisibleRange(target, target);
-            else
-            {
-                traceProjection.EnsureVisibleRange(target, target);
-                traceAnchor = traceProjection.EventOrdinal(target);
-                filterOriginalAnchor = filterDisplayedAnchor = null;
-            }
-            RenderWindow(received, direction > 0);
-        }
-        catch (Exception e) { ShowJournalStatus($"Cannot read session: {e.Message}"); }
-    }
-    private void OlderReceived_Click(object? sender, RoutedEventArgs e) => Browse(true, -1);
-    private void NewerReceived_Click(object? sender, RoutedEventArgs e) => Browse(true, 1);
-    private void LatestReceived_Click(object? sender, RoutedEventArgs e) => Browse(true, 0);
-    private void OlderTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, -1);
-    private void NewerTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 1);
-    private void LatestTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 0);
     private void ApplyTraceFilter()
     {
         if (closing || traceProjection is null || receivedProjection is null) return;
