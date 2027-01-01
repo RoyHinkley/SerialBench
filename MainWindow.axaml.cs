@@ -169,6 +169,8 @@ public sealed partial class MainWindow : Window
         }
         var geometry = wasHidden ? lastViewport ?? current : current;
         var arrivalAnchor = wasHidden ? lastAnchor : CaptureAnchor(received);
+        if (count != previousCount || wasHidden || geometry.Value.State != lastViewport?.State)
+            DebugViewport(received, $"before: count={previousCount}->{count}, stagedEnd={end}, hidden={wasHidden}, decision={geometry.Value.State}", geometry);
         if (wasHidden)
         {
             wasHidden = false;
@@ -200,9 +202,28 @@ public sealed partial class MainWindow : Window
         else if (geometry.Value.State == SessionViewportState.Historical)
             MaintainVisibleWindow(received);
         UpdateTrailingSpace(received);
-        lastViewport = GetViewport(box, received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal, count);
+        var result = GetViewport(box, received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal, count);
+        if (count != previousCount || result?.State != geometry.Value.State)
+            DebugViewport(received, "after refresh", result);
+        lastViewport = result;
         lastAnchor = CaptureAnchor(received);
         return true;
+    }
+
+    [System.Diagnostics.Conditional("DEBUG")]
+    private void DebugViewport(bool received, string phase, SessionViewport? geometry)
+    {
+        var box = received ? ReceivedBox : DiagnosticsBox;
+        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        var end = received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal;
+        var count = received ? receivedProjection!.Count : traceProjection!.Count;
+        var actual = GetViewport(box, end, count);
+        System.Diagnostics.Debug.WriteLine(
+            $"[Viewport {(received ? "RX" : "Trace")}] {phase}: " +
+            $"offset={scroll?.Offset.Y:F3}, height={scroll?.Viewport.Height:F3}, extent={scroll?.Extent.Height:F3}, " +
+            $"origin={(scroll is null ? null : presenter?.TranslatePoint(new Point(0, 0), scroll)?.Y):F3}, " +
+            $"tail={actual?.TailEnd:F3}, actual={actual?.State}, decisionTail={geometry?.TailEnd:F3}, decisionHeight={geometry?.Height:F3}");
     }
 
     private static SessionViewport? GetViewport(TextBox box, int end, int count)
@@ -360,7 +381,10 @@ public sealed partial class MainWindow : Window
                     textPresenter.TranslatePoint(new Point(0, 0), scroll) is { } origin)
                 {
                     var target = scroll.Offset.Y + origin.Y + textPresenter.TextLayout.Height - scroll.Viewport.Height;
-                    scroll.Offset = new Vector(scroll.Offset.X, Math.Max(end ? 0 : scroll.Offset.Y, target));
+                    var requested = Math.Max(end ? 0 : scroll.Offset.Y, target);
+                    DebugViewport(received, $"align: end={end}, followVisibleTail={followVisibleTail}, origin={origin.Y:F3}, textHeight={textPresenter.TextLayout.Height:F3}, requested={requested:F3}", null);
+                    scroll.Offset = new Vector(scroll.Offset.X, requested);
+                    DebugViewport(received, "after offset assignment", null);
                 }
             }
         }
