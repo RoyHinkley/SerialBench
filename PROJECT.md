@@ -80,14 +80,20 @@ Tail following is visibility-based: if the end of the last current record is vis
 
 The separate operator-controlled data log remains a live receive sink, not a session-file projection. Start/Stop affects future Rx messages only; no retrospective dump. Log received payload only, one record per Rx message, with actual reception timestamp. Trim leading/trailing whitespace, collapse internal whitespace runs to one literal TAB, prepend timestamp, and terminate normally. It is independent of Communications display mode; sent messages and session diagnostics are never included.
 
-### Communications UX decisions queued behind the scalable path
+### Remaining Communications UX decisions
 
 - Session history is authoritative; do not restore old Reset/Clear Communications/Trace semantics. Command history gets its own clear operation.
 - Command history is currently capped at 100; make depth configurable and define exact recall/edit/replay behavior.
 - Remove the old permanent CRC/check result field. Hovering the Send textbox should show the check bytes that would be generated for the current payload/configuration, in wire order as space-separated hex.
-- The live check-failure indicator reflects whether the most recent receive candidate failed its check, including suppressed candidates. Valid or unchecked reception clears it; transmission, configuration, connection and journal changes do not. It is independent of journal recording and historical browsing. Verify this revised policy physically.
+- The live check-failure indicator reflects whether the most recent receive candidate failed its check, including suppressed candidates. Valid or unchecked reception clears it; transmission, configuration, connection and journal changes do not. It is independent of journal recording and historical browsing. Physically verified.
 - Keep gross connection/channel state visible during ordinary Communications use; verify the current intent/availability presentation.
 - Drop predecessor counters from Communications. Channel telemetry may later appear as optional statistics with independent reset.
+
+### Viewport qualification checkpoint
+
+Interactive proof-in completed: live following, spare-space consumption, historical anchor preservation, automatic staging, resize, format/wrap/filter anchoring and hidden-tab arrivals. Temporary diagnostics and explicit staging buttons removed. Tail alignment uses absolute text height and physical-pixel rounding; hidden panes retain last valid geometry and defer presentation updates. No persistent follow-mode flag.
+
+Deferred: integral rendered-line scrolling and filter-specific line alignment; global scrollbar navigation; aggregate rendered-character budget for unusually large records. Revisit hidden-pane rapid switching and presentation changes during final UI qualification. The Connect button can move under the pointer when its partly visible enclosing group scrolls into view; revisit after drawer redesign.
 
 ## Planned later work
 
