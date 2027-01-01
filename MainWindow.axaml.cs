@@ -18,7 +18,7 @@ namespace SerialBench;
 
 public sealed partial class MainWindow : Window
 {
-    private const string ApplicationTitle = "Serial Port Terminal";
+    private const string ApplicationTitle = "SerialBench";
     private readonly AppSettings settings = AppSettings.Load();
     private readonly TerminalConfiguration configuration = TerminalConfiguration.LoadLast();
     private readonly DispatcherTimer journalTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -482,6 +482,7 @@ public sealed partial class MainWindow : Window
     private void Configuration_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         UpdateMessageCheckPreview();
+        UpdateInstrumentSummary();
         if (e.PropertyName == nameof(TerminalConfiguration.DiagnosticWordWrap)) Dispatcher.UIThread.Post(ApplyDiagnosticWordWrap);
         else if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)) { if (!journalSwitching) ApplyTraceFilter(); }
         else if (e.PropertyName == nameof(TerminalConfiguration.ReceivedDataFormat))
@@ -545,6 +546,21 @@ public sealed partial class MainWindow : Window
         UpdateConnectionState();
     }
 
+    private void UpdateInstrumentSummary()
+    {
+        InstrumentPort.Text = configuration.PortName ?? "(no port)";
+        var parity = configuration.Parity.ToString()[0];
+        var stop = configuration.StopBits == SerialStopBits.OnePointFive ? "1.5" : configuration.StopBits == SerialStopBits.Two ? "2" : "1";
+        InstrumentSummary.Text = $"{configuration.BaudRate} · {configuration.DataBits}{parity}{stop} · {configuration.FrameLayout}" +
+            (configuration.CheckKind == MessageCheckKind.None ? "" : $" · {configuration.CheckKind}");
+        var timing = new List<string>();
+        if (configuration.MillisecondsBetweenMessages >= 0) timing.Add($"TX message: {configuration.MillisecondsBetweenMessages} ms");
+        if (configuration.MillisecondsBetweenBytes >= 0) timing.Add($"TX byte: {configuration.MillisecondsBetweenBytes} ms");
+        timing.Add($"RX silence: {configuration.MaximumMillisecondsSilenceInMessage} ms");
+        InstrumentTiming.Text = string.Join(Environment.NewLine, timing);
+        InstrumentTiming.IsVisible = timing.Count > 0;
+    }
+
     private void UpdateConnectionState()
     {
         var interactive = !closing && !ScriptActive && !scriptSelecting;
@@ -556,11 +572,13 @@ public sealed partial class MainWindow : Window
         var requested = channel?.ConnectionRequested == true;
         var portName = channel?.PortSettings.PortName;
         var locked = requested || connectionOperation || closing;
-        ConnectionStatus.Text = closing ? "Closing" : ready ? $"Connected: {portName}" :
-            requested ? $"{channel!.ConnectionState}: {portName}" : "Disconnected";
+        ConnectionStatus.Text = closing ? "Closing" : ready ? "Connected" :
+            requested ? channel!.ConnectionState.ToString() : "Disconnected";
+        UpdateInstrumentSummary();
+        DetailedTraceBox.IsEnabled = SignalTraceBox.IsEnabled = ReceivedFormatBox.IsEnabled = interactive;
         Title = ready && !string.IsNullOrWhiteSpace(portName) ? $"{portName} - {ApplicationTitle}" : ApplicationTitle;
         ConnectButton.Content = requested ? "Disconnect" : "Connect";
-        ConnectButton.IsEnabled = !closing && !connectionOperation && (requested || !journalSwitching || journalReader is not null);
+        ConnectButton.IsEnabled = interactive && !connectionOperation && (requested || !journalSwitching || journalReader is not null);
         SendButton.IsEnabled = !closing && ready && (!scriptSelecting || ScriptActive);
         CommandBox.IsEnabled = !closing && (!scriptSelecting || ScriptActive);
         PortBox.IsEnabled = BaudBox.IsEnabled = ParityBox.IsEnabled = DataBitsBox.IsEnabled = StopBitsBox.IsEnabled =
