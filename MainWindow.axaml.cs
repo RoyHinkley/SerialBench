@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.IO.Ports;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -34,6 +36,8 @@ public sealed partial class MainWindow : Window
     private TraceSessionProjection? traceProjection;
     private int observedRxCount, observedTraceCount;
     private int? traceAnchor;
+    private SessionTextMap? receivedMap, traceMap;
+    private readonly record struct ViewAnchor(SessionTextPosition Position, double VerticalDisplacement);
     private int commandHistoryIndex;
 
     public MainWindow()
@@ -161,12 +165,50 @@ public sealed partial class MainWindow : Window
         else { traceProjection.ShowTail(20); traceAnchor = null; }
         RenderWindow(received, true);
     }
-    private void RenderWindow(bool received, bool end)
+    private ViewAnchor? CaptureAnchor(bool received)
+    {
+        var box = received ? ReceivedBox : DiagnosticsBox;
+        var map = received ? receivedMap : traceMap;
+        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (map is null || scroll is null || presenter is null || scroll.Viewport.Height <= 0) return null;
+        var origin = presenter.TranslatePoint(new Point(0, 0), scroll);
+        if (origin is null) return null;
+        var layout = presenter.TextLayout;
+        var hit = layout.HitTestPoint(new Point(0, Math.Max(0, -origin.Value.Y)));
+        var index = Math.Clamp(hit.TextPosition, 0, map.Text.Length);
+        var position = map.Capture(index);
+        return position is null ? null : new ViewAnchor(position.Value,
+            origin.Value.Y + layout.HitTestTextPosition(index).Y);
+    }
+
+    private void RestoreAnchor(bool received, ViewAnchor anchor)
+    {
+        var box = received ? ReceivedBox : DiagnosticsBox;
+        var map = received ? receivedMap : traceMap;
+        if (map?.Resolve(anchor.Position) is not int index) return;
+        box.UpdateLayout();
+        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (scroll is null || presenter is null || scroll.Viewport.Height <= 0) return;
+        var origin = presenter.TranslatePoint(new Point(0, 0), scroll);
+        if (origin is null) return;
+        var delta = origin.Value.Y + presenter.TextLayout.HitTestTextPosition(index).Y - anchor.VerticalDisplacement;
+        scroll.Offset = new Vector(scroll.Offset.X, Math.Clamp(scroll.Offset.Y + delta, 0,
+            Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
+    }
+
+    private void RenderWindow(bool received, bool end, ViewAnchor? anchor = null)
     {
         if (receivedProjection is null || traceProjection is null) return;
         var box = received ? ReceivedBox : DiagnosticsBox;
-        box.Text = received ? receivedProjection.Render(configuration.ReceivedDataFormat) : traceProjection.Render();
-        box.CaretIndex = end ? box.Text?.Length ?? 0 : 0;
+        var map = received
+            ? SessionTextMap.Received(receivedProjection.StartOrdinal, receivedProjection.Records, configuration.ReceivedDataFormat)
+            : SessionTextMap.Trace(traceProjection.StartOrdinal, traceProjection.Records, traceProjection.EventOrdinal);
+        if (received) receivedMap = map; else traceMap = map;
+        box.Text = map.Text;
+        box.CaretIndex = end ? map.Text.Length : 0;
+        if (anchor is { } saved) RestoreAnchor(received, saved);
     }
     // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
     private void Browse(bool received, int direction)
@@ -256,11 +298,20 @@ public sealed partial class MainWindow : Window
         else if (e.PropertyName == nameof(TerminalConfiguration.ReceivedDataFormat))
         {
             if (!journalSwitching && receivedProjection is { } current)
-                RenderWindow(true, AtTail(ReceivedBox, current.EndOrdinal, observedRxCount));
+            {
+                var follow = AtTail(ReceivedBox, current.EndOrdinal, observedRxCount);
+                RenderWindow(true, follow, follow ? null : CaptureAnchor(true));
+            }
         }
     }
 
-    private void ApplyDiagnosticWordWrap() { DiagnosticsBox.TextWrapping = configuration.DiagnosticWordWrap ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap; DiagnosticsBox.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, configuration.DiagnosticWordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto); }
+    private void ApplyDiagnosticWordWrap()
+    {
+        var anchor = CaptureAnchor(false);
+        DiagnosticsBox.TextWrapping = configuration.DiagnosticWordWrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        DiagnosticsBox.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, configuration.DiagnosticWordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        if (anchor is { } saved) RestoreAnchor(false, saved);
+    }
     private async void RunScript_Click(object? sender, RoutedEventArgs e)
     {
         if (closing || ScriptActive || scriptSelecting || connectionOperation || journalSwitching) return;
