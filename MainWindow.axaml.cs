@@ -207,9 +207,7 @@ public sealed partial class MainWindow : Window
         var requested = scroll.Offset.Y + delta;
         var maximum = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
         var clamped = Math.Clamp(requested, 0, maximum);
-        if (!received) System.Diagnostics.Debug.WriteLine($"[TraceRestore] anchor={anchor}, index={index}, origin={origin.Value.Y:F3}, delta={delta:F3}, requested={requested:F3}, maximum={maximum:F3}, clamped={clamped:F3}");
         scroll.Offset = new Vector(scroll.Offset.X, clamped);
-        if (!received) System.Diagnostics.Debug.WriteLine($"[TraceRestore] actual={scroll.Offset.Y:F3}");
     }
 
     private void RenderWindow(bool received, bool end, ViewAnchor? anchor = null)
@@ -220,9 +218,33 @@ public sealed partial class MainWindow : Window
             ? SessionTextMap.Received(receivedProjection.StartOrdinal, receivedProjection.Records, configuration.ReceivedDataFormat)
             : SessionTextMap.Trace(traceProjection.StartOrdinal, traceProjection.Records, traceProjection.EventOrdinal);
         if (received) receivedMap = map; else traceMap = map;
-        box.Text = map.Text;
-        box.CaretIndex = end ? map.Text.Length : 0;
-        if (anchor is { } saved) RestoreAnchor(received, saved);
+        // Explicit navigation still uses the normal caret-driven scrolling behavior.
+        var presenter = anchor.HasValue
+            ? box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault()
+            : null;
+        void SuppressBringIntoView(object? sender, RequestBringIntoViewEventArgs args) =>
+            args.Handled = true;
+
+        presenter?.AddHandler(Control.RequestBringIntoViewEvent, SuppressBringIntoView);
+        try
+        {
+            box.Text = map.Text;
+            box.CaretIndex = end ? map.Text.Length : 0;
+            if (anchor is { } saved)
+            {
+                RestoreAnchor(received, saved);
+                box.UpdateLayout();
+            }
+        }
+        finally
+        {
+            // Consume pending automatic caret requests posted at AfterRender priority.
+            // Restoration itself is synchronous, so no intermediate viewport is rendered.
+            if (presenter is not null)
+                Dispatcher.UIThread.Post(() =>
+                    presenter.RemoveHandler(Control.RequestBringIntoViewEvent, SuppressBringIntoView),
+                    DispatcherPriority.Background);
+        }
     }
     // Explicit staging controls are provisional; local TextBox scrolling remains pixel-oriented.
     private void Browse(bool received, int direction)
@@ -253,29 +275,9 @@ public sealed partial class MainWindow : Window
     private void OlderTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, -1);
     private void NewerTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 1);
     private void LatestTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 0);
-    private int filterDebugSequence;
-
-    [System.Diagnostics.Conditional("DEBUG")]
-    private void DebugFilterViewport(int sequence, string phase)
-    {
-        var scroll = DiagnosticsBox.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
-        var anchor = CaptureAnchor(false);
-        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] {phase}: offset={scroll?.Offset.Y:F3}, viewport={scroll?.Viewport.Height:F3}, extent={scroll?.Extent.Height:F3}, anchor={anchor}");
-        if (anchor is { } saved && traceMap is { } map &&
-            map.Resolve(new SessionTextPosition(saved.Position.RecordOrdinal, 0)) is int start)
-        {
-            var end = map.Text.IndexOf('\n', start);
-            if (end < 0) end = map.Text.Length;
-            var snippet = map.Text.Substring(start, Math.Min(160, end - start)).TrimEnd('\r');
-            System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] {phase} record: {snippet}");
-        }
-    }
-
     private void ApplyTraceFilter()
     {
         if (closing || traceProjection is null || receivedProjection is null) return;
-        var sequence = ++filterDebugSequence;
-        DebugFilterViewport(sequence, "before");
         var current = CaptureAnchor(false);
         var follow = AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
         // Preserve the original event across filter changes only while the displayed anchor
@@ -284,7 +286,6 @@ public sealed partial class MainWindow : Window
             visible.Position != previous.Position ||
             Math.Abs(visible.VerticalDisplacement - previous.VerticalDisplacement) > SessionViewport.LayoutTolerance))
             filterOriginalAnchor = follow ? null : visible;
-        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] detail={configuration.IncludeDetailedTransportEvents}, noisy={configuration.LogSignals}, follow={follow}, previous={filterDisplayedAnchor}, original={filterOriginalAnchor}");
         if (follow && filterOriginalAnchor is null)
         {
             traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
@@ -302,38 +303,8 @@ public sealed partial class MainWindow : Window
                 traceProjection.EnsureVisibleRange(target, target);
                 var position = eventOrdinal == saved.Position.RecordOrdinal
                     ? saved.Position : new SessionTextPosition(eventOrdinal, 0);
-                System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] target projection ordinal={target}, event={eventOrdinal}, position={position}, staged=[{traceProjection.StartOrdinal},{traceProjection.EndOrdinal})");
-                var restoration = new ViewAnchor(position, saved.VerticalDisplacement);
-                var presenter = DiagnosticsBox.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
-                if (presenter is not null)
-                {
-                    void SuppressBringIntoView(object? sender, RequestBringIntoViewEventArgs args)
-                    {
-                        args.Handled = true;
-                        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] suppressed bring-into-view");
-                    }
-
-                    presenter.AddHandler(Control.RequestBringIntoViewEvent, SuppressBringIntoView);
-                    try
-                    {
-                        RenderWindow(false, false, restoration);
-                        DiagnosticsBox.UpdateLayout();
-                        filterDisplayedAnchor = CaptureAnchor(false);
-                    }
-                    finally
-                    {
-                        // TextPresenter may post caret requests at AfterRender priority.
-                        Dispatcher.UIThread.Post(() =>
-                            presenter.RemoveHandler(Control.RequestBringIntoViewEvent, SuppressBringIntoView),
-                            DispatcherPriority.Background);
-                    }
-                }
-                else
-                {
-                    RenderWindow(false, false, restoration);
-                    filterDisplayedAnchor = CaptureAnchor(false);
-                }
-                DebugFilterViewport(sequence, "restored");
+                RenderWindow(false, false, new ViewAnchor(position, saved.VerticalDisplacement));
+                filterDisplayedAnchor = CaptureAnchor(false);
             }
             else if (original is null) ShowLatest(false);
             else
@@ -344,10 +315,6 @@ public sealed partial class MainWindow : Window
             }
         }
         observedTraceCount = traceProjection.Count;
-        DebugFilterViewport(sequence, "immediate");
-#if DEBUG
-        Dispatcher.UIThread.Post(() => DebugFilterViewport(sequence, "deferred"), DispatcherPriority.Background);
-#endif
     }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
     private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
