@@ -141,16 +141,69 @@ public sealed partial class MainWindow : Window
             if (journalReader is null || receivedProjection is null || traceProjection is null) return;
             var rxCount = receivedProjection.Count;
             var traceCount = traceProjection.Count;
-            var followReceived = AtTail(ReceivedBox, receivedProjection.EndOrdinal, observedRxCount);
-            var followTrace = AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
-            if (followReceived && rxCount != observedRxCount) ShowLatest(true);
-            if (followTrace && traceCount != observedTraceCount) ShowLatest(false);
-            if (!followReceived) MaintainVisibleWindow(true);
-            if (!followTrace) MaintainVisibleWindow(false);
+            RefreshViewport(true, observedRxCount, rxCount);
+            RefreshViewport(false, observedTraceCount, traceCount);
             observedRxCount = rxCount;
             observedTraceCount = traceCount;
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot read session: {ex.Message}"); }
+    }
+
+    private void RefreshViewport(bool received, int previousCount, int count)
+    {
+        var box = received ? ReceivedBox : DiagnosticsBox;
+        var end = received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal;
+        var geometry = GetViewport(box, end, previousCount);
+        if (geometry is null)
+        {
+            if (count != previousCount && AtTail(box, end, previousCount)) ShowLatest(received);
+            return;
+        }
+        if (count != previousCount && geometry.Value.State != SessionViewportState.Historical)
+        {
+            if (geometry.Value.State == SessionViewportState.TailVisible &&
+                previousCount > 0 && count - previousCount < SessionPresentationLimits.FetchRecords && CaptureAnchor(received) is { } anchor)
+            {
+                // Retain the old visible range when adding records, then consume spare space.
+                if (received) receivedProjection!.EnsureVisibleRange(
+                    Math.Max(receivedProjection.StartOrdinal, anchor.Position.RecordOrdinal), count - 1);
+                else traceProjection!.EnsureVisibleRange(
+                    Math.Max(traceProjection.StartOrdinal, traceProjection.FindOrdinal(anchor.Position.RecordOrdinal)), count - 1);
+                RenderWindow(received, false, anchor, followVisibleTail: true);
+            }
+            else ShowLatest(received);
+        }
+        else if (geometry.Value.State == SessionViewportState.Historical)
+            MaintainVisibleWindow(received);
+        UpdateTrailingSpace(received);
+    }
+
+    private static SessionViewport? GetViewport(TextBox box, int end, int count)
+    {
+        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (scroll is null || presenter is null || scroll.Viewport.Height <= 0) return null;
+        var origin = presenter.TranslatePoint(new Point(0, 0), scroll);
+        if (origin is null) return null;
+        double? tail = count == 0 ? null : end < count ? double.PositiveInfinity :
+            origin.Value.Y + presenter.TextLayout.Height;
+        return new SessionViewport(0, scroll.Viewport.Height, tail);
+    }
+
+    private void UpdateTrailingSpace(bool received)
+    {
+        var box = received ? ReceivedBox : DiagnosticsBox;
+        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (scroll is null || presenter is null || scroll.Viewport.Height <= 0) return;
+        var count = received ? receivedProjection!.Count : traceProjection!.Count;
+        var end = received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal;
+        var margin = new Thickness(0, 0, 0, count > 0 && end == count ? scroll.Viewport.Height : 0);
+        if (presenter.Margin != margin)
+        {
+            presenter.Margin = margin;
+            box.UpdateLayout();
+        }
     }
 
     private void MaintainVisibleWindow(bool received)
@@ -186,6 +239,8 @@ public sealed partial class MainWindow : Window
 
     private static bool AtTail(TextBox box, int end, int count)
     {
+        if (GetViewport(box, end, count) is { } geometry)
+            return geometry.State != SessionViewportState.Historical;
         if (end < count) return false;
         if (string.IsNullOrEmpty(box.Text)) return true;
         var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
@@ -243,7 +298,7 @@ public sealed partial class MainWindow : Window
         scroll.Offset = new Vector(scroll.Offset.X, clamped);
     }
 
-    private void RenderWindow(bool received, bool end, ViewAnchor? anchor = null)
+    private void RenderWindow(bool received, bool end, ViewAnchor? anchor = null, bool followVisibleTail = false)
     {
         if (receivedProjection is null || traceProjection is null) return;
         var box = received ? ReceivedBox : DiagnosticsBox;
@@ -252,7 +307,7 @@ public sealed partial class MainWindow : Window
             : SessionTextMap.Trace(traceProjection.StartOrdinal, traceProjection.Records, traceProjection.EventOrdinal);
         if (received) receivedMap = map; else traceMap = map;
         // Explicit navigation still uses the normal caret-driven scrolling behavior.
-        var presenter = anchor.HasValue
+        var presenter = (anchor.HasValue || end)
             ? box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault()
             : null;
         void SuppressBringIntoView(object? sender, RequestBringIntoViewEventArgs args) =>
@@ -263,10 +318,23 @@ public sealed partial class MainWindow : Window
         {
             box.Text = map.Text;
             box.CaretIndex = end ? map.Text.Length : 0;
+            box.UpdateLayout();
+            UpdateTrailingSpace(received);
             if (anchor is { } saved)
             {
                 RestoreAnchor(received, saved);
                 box.UpdateLayout();
+            }
+            if (end || followVisibleTail)
+            {
+                var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+                var textPresenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+                if (scroll is not null && textPresenter is not null &&
+                    textPresenter.TranslatePoint(new Point(0, 0), scroll) is { } origin)
+                {
+                    var target = scroll.Offset.Y + origin.Y + textPresenter.TextLayout.Height - scroll.Viewport.Height;
+                    scroll.Offset = new Vector(scroll.Offset.X, Math.Max(end ? 0 : scroll.Offset.Y, target));
+                }
             }
         }
         finally
