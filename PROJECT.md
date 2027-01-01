@@ -154,3 +154,7 @@ The UI now selects and runs a script file, displays its result and provides Stop
 ### Interactive qualification checkpoint
 
 Local UI and scripting validation passed, including paired Ping/Pong, timeout and operator cancellation. Qualification pairs 01–03 completed normally on both ports; pair 04 completed after the observation interval with check failure indicated; explicit suppressed-payload journal inspection remains to be confirmed. RUN is deferred; concatenate and synchronize via payloads if necessary. Revised script ownership policy: configuration, connection and session controls remain locked; manual command entry/transmission and journal browsing/copying are permitted during execution. Manual transmissions share channel arbitration and may affect protocol expectations. Operator-guided qualification can use received instructions and manual acknowledgments. Local validation of this revised policy is pending.
+
+### Physical qualification: pacing
+
+Test 05 initially exposed independent message pacing being bypassed by byte pacing in SerialCommunications. Corrected in library commit 879ca066; local library tests 305 passed, 32 skipped. Unchanged physical scripts rerun successfully: message gaps 508 and 502 ms (500 ms minimum), 24 intra-frame gaps 30–46 ms (30 ms minimum), mean 33.375 ms. Host-side timing evidence. Test 05 passed. Script presentation SET support also validated locally (94 SerialBench tests passed).
