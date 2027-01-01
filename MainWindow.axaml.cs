@@ -295,9 +295,19 @@ public sealed partial class MainWindow : Window
                 var position = eventOrdinal == saved.Position.RecordOrdinal
                     ? saved.Position : new SessionTextPosition(eventOrdinal, 0);
                 System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] target projection ordinal={target}, event={eventOrdinal}, position={position}, staged=[{traceProjection.StartOrdinal},{traceProjection.EndOrdinal})");
-                RenderWindow(false, false, new ViewAnchor(position, saved.VerticalDisplacement));
-                DiagnosticsBox.UpdateLayout();
-                filterDisplayedAnchor = CaptureAnchor(false);
+                var restoration = new ViewAnchor(position, saved.VerticalDisplacement);
+                RenderWindow(false, false);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (closing || sequence != filterDebugSequence) return;
+                    RestoreAnchor(false, restoration);
+                    DiagnosticsBox.UpdateLayout();
+                    filterDisplayedAnchor = CaptureAnchor(false);
+                    DebugFilterViewport(sequence, "restored");
+#if DEBUG
+                    Dispatcher.UIThread.Post(() => DebugFilterViewport(sequence, "after restoration"), DispatcherPriority.Background);
+#endif
+                }, DispatcherPriority.Background);
             }
             else if (original is null) ShowLatest(false);
             else
