@@ -304,18 +304,36 @@ public sealed partial class MainWindow : Window
                     ? saved.Position : new SessionTextPosition(eventOrdinal, 0);
                 System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] target projection ordinal={target}, event={eventOrdinal}, position={position}, staged=[{traceProjection.StartOrdinal},{traceProjection.EndOrdinal})");
                 var restoration = new ViewAnchor(position, saved.VerticalDisplacement);
-                RenderWindow(false, false);
-                Dispatcher.UIThread.Post(() =>
+                var presenter = DiagnosticsBox.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+                if (presenter is not null)
                 {
-                    if (closing || sequence != filterDebugSequence) return;
-                    RestoreAnchor(false, restoration);
-                    DiagnosticsBox.UpdateLayout();
+                    void SuppressBringIntoView(object? sender, RequestBringIntoViewEventArgs args)
+                    {
+                        args.Handled = true;
+                        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] suppressed bring-into-view");
+                    }
+
+                    presenter.AddHandler(Control.RequestBringIntoViewEvent, SuppressBringIntoView);
+                    try
+                    {
+                        RenderWindow(false, false, restoration);
+                        DiagnosticsBox.UpdateLayout();
+                        filterDisplayedAnchor = CaptureAnchor(false);
+                    }
+                    finally
+                    {
+                        // TextPresenter may post caret requests at AfterRender priority.
+                        Dispatcher.UIThread.Post(() =>
+                            presenter.RemoveHandler(Control.RequestBringIntoViewEvent, SuppressBringIntoView),
+                            DispatcherPriority.Background);
+                    }
+                }
+                else
+                {
+                    RenderWindow(false, false, restoration);
                     filterDisplayedAnchor = CaptureAnchor(false);
-                    DebugFilterViewport(sequence, "restored");
-#if DEBUG
-                    Dispatcher.UIThread.Post(() => DebugFilterViewport(sequence, "after restoration"), DispatcherPriority.Background);
-#endif
-                }, DispatcherPriority.Background);
+                }
+                DebugFilterViewport(sequence, "restored");
             }
             else if (original is null) ShowLatest(false);
             else
