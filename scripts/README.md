@@ -14,3 +14,16 @@ For 03 and 04 the wire CRC is generated normally by COM6; the receiver's expecte
 All pairs use 115200 8N1, no handshake, RTS/DTR enabled, no transmit pacing, 20 ms receive silence, and explicit protocol settings. The longer silence is a qualification choice to reduce host scheduling sensitivity, not a production recommendation. A 100 ms post-send wait allows notification/receive processing before disconnect. If a script fails, inspect its journal and disconnect manually if needed before retrying.
 
 Physical scripting smoke tests already passed: basic ASCII/binary transmission, expectation match, timeout during WAIT, operator stop, and coordinated Ping/Pong. The four pairs above are new and have not yet been executed on hardware.
+
+## Remaining tests
+
+All files are now in scripts, named <test>-leader.txt and <test>-responder.txt. Start responder first. For 05–07 enable detailed Trace before running, and use text display. Operator instructions are sent to the leader; the manual reply must be entered on the responder (the instructions explicitly say where). Use fresh journals. Do not infer a pass from completion alone.
+
+- 05-pacing: verify actual detailed transport write timestamps and payloads; leader uses 30 ms byte pacing and 500 ms message pacing, both use 100 ms receive silence. Inspect leader Trace before sending PASS from responder. Check actual timing semantics against library contract, allowing scheduling jitter.
+- 06-handshake: requires RTS/CTS cross-wiring. Verify independent CTS and unknown RTS indication, then send PASS from responder. Manual RTS configuration lock cannot be isolated during a script because all configuration is locked; verify separately after script, with hardware handshake selected.
+- 07-recovery: unplug only COM6 while idle, observe unavailable then automatic recovery, send Probe from COM7 after recovery. No intentional native close hang. Recovered reply proves bidirectional communication. Deliberate disconnect while unavailable is a separate interactive test.
+- 08-sustained: 200 sequential Ping/Pong exchanges, numbered and individually checked. Both must complete, all payloads present, no gap/failure, UI responsive. This is sustained request-response traffic, not saturation or simultaneous independent streams.
+
+## Interactive checks after scripts
+
+Check 04 suppressed payload in Trace only; verify check indicator clears on manual send (reconnect if needed, use valid peer configuration). For historical access, reopen a completed journal, compare received and Trace evidence, toggle filters, browse and switch sessions. Verify disconnect while unavailable with an idle unplug, then reconnect hardware and confirm no unintended connection. Recording failure and shutdown require controlled fault injection or a safe reproducible storage fault; do not deliberately induce the known native close hang. These are not expressible as self-contained scripts with the current language. Record observations separately.

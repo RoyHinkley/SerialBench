@@ -1,0 +1,34 @@
+DISCONNECT
+SET PortName COM6
+SET BaudRate 115200
+SET DataBits 8
+SET Parity None
+SET StopBits One
+SET Handshake None
+SET RtsEnable true
+SET DtrEnable true
+SET MillisecondsBetweenMessages 500
+SET MillisecondsBetweenBytes 30
+SET MaximumMillisecondsSilenceInMessage 100
+SET FrameLayout SPE
+SET StartExpression \x02
+SET EndExpression \x03
+SET CheckKind None
+SET CrcPolynomial DAAE
+SET CrcInitialValue FFFF
+SET CrcExpectedResidue 82C0
+SET CrcPostInvert true
+SET CrcMsBitFirst false
+SET CrcMsByteFirst false
+SET SuppressCrcErrors false
+CONNECT
+EXPECT 5000 Ready
+SEND Begin
+AWAIT
+SEND ABCDEFGH
+SEND IJKLMNOP
+EXPECT 120000 PASS
+AWAIT
+SEND Pacing complete
+WAIT 100
+DISCONNECT

@@ -1,0 +1,36 @@
+DISCONNECT
+SET PortName COM7
+SET BaudRate 115200
+SET DataBits 8
+SET Parity None
+SET StopBits One
+SET Handshake None
+SET RtsEnable true
+SET DtrEnable true
+SET MillisecondsBetweenMessages -1
+SET MillisecondsBetweenBytes -1
+SET MaximumMillisecondsSilenceInMessage 100
+SET FrameLayout SPE
+SET StartExpression \x02
+SET EndExpression \x03
+SET CheckKind None
+SET CrcPolynomial DAAE
+SET CrcInitialValue FFFF
+SET CrcExpectedResidue 82C0
+SET CrcPostInvert true
+SET CrcMsBitFirst false
+SET CrcMsByteFirst false
+SET SuppressCrcErrors false
+CONNECT
+EXPECT 120000 Begin
+AWAIT
+EXPECT 5000 ABCDEFGH
+SEND Ready
+AWAIT
+EXPECT 5000 IJKLMNOP
+AWAIT
+SEND Inspect leader detailed Trace: byte pacing 30 ms, message pacing 500 ms. Type PASS in this window after verifying timestamps.
+WAIT 1000
+EXPECT 120000 Pacing complete
+AWAIT
+DISCONNECT
