@@ -25,7 +25,7 @@ public sealed class CommandHistory
         return Replaying ? entries[cursor] : draft;
     }
 
-    // Null means retain the executed expression in the editor.
+    // Null means present an empty editor at the next-message position.
     public string? Record(string expression)
     {
         var replay = Replaying;
