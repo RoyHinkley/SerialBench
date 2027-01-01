@@ -434,6 +434,7 @@ public sealed partial class MainWindow : Window
     private void ClearCommandHistory_Click(object? sender, RoutedEventArgs e) => commandHistory.Clear();
     private void ClearCommand_Click(object? sender, RoutedEventArgs e)
     {
+        commandHistory.ResetCursor();
         CommandBox.Text = string.Empty;
         CommandBox.Focus();
     }
