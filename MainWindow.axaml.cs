@@ -54,6 +54,8 @@ public sealed partial class MainWindow : Window
         HandshakeBox.ItemsSource = Enum.GetValues<SerialHandshake>(); ReceivedFormatBox.ItemsSource = new[] { ReceivedDataFormat.Text, ReceivedDataFormat.Bytes };
         FrameLayoutBox.ItemsSource = Enum.GetValues<FrameLayout>(); CheckKindBox.ItemsSource = Enum.GetValues<MessageCheckKind>();
         configuration.PropertyChanged += Configuration_PropertyChanged;
+        CommandBox.TextChanged += (_, _) => UpdateMessageCheckPreview();
+        UpdateMessageCheckPreview();
         RefreshPorts(); ApplyDiagnosticWordWrap(); UpdateSignalDisplay(null);
         _ = NewJournalAsync();
         UpdateConnectionState();
@@ -472,8 +474,14 @@ public sealed partial class MainWindow : Window
         SetLed(CtsSignal, s.Cts, active, inactive); SetLed(DtrSignal, s.Dtr, active, inactive);
         SetLed(DsrSignal, s.Dsr, active, inactive); SetLed(DcdSignal, s.Dcd, active, inactive); SetLed(RiSignal, s.Ring, active, inactive);
     }
+    private void UpdateMessageCheckPreview()
+    {
+        var preview = MessageCheckPreview.Format(configuration, CommandBox.Text);
+        ToolTip.SetTip(CommandBox, preview is null ? null : $"Check bytes: {preview}");
+    }
     private void Configuration_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        UpdateMessageCheckPreview();
         if (e.PropertyName == nameof(TerminalConfiguration.DiagnosticWordWrap)) Dispatcher.UIThread.Post(ApplyDiagnosticWordWrap);
         else if (e.PropertyName is nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals)) { if (!journalSwitching) ApplyTraceFilter(); }
         else if (e.PropertyName == nameof(TerminalConfiguration.ReceivedDataFormat))
