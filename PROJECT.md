@@ -85,7 +85,7 @@ The separate operator-controlled data log remains a live receive sink, not a ses
 - Session history is authoritative; do not restore old Reset/Clear Communications/Trace semantics. Command history gets its own clear operation.
 - Command history is currently capped at 100; make depth configurable and define exact recall/edit/replay behavior.
 - Remove the old permanent CRC/check result field. Hovering the Send textbox should show the check bytes that would be generated for the current payload/configuration, in wire order as space-separated hex.
-- Verify the live check-failure indicator (including suppressed candidates) and clearing on send. Do not infer instrument response association from timing alone.
+- The live check-failure indicator reflects whether the most recent receive candidate failed its check, including suppressed candidates. Valid or unchecked reception clears it; transmission, configuration, connection and journal changes do not. It is independent of journal recording and historical browsing. Verify this revised policy physically.
 - Keep gross connection/channel state visible during ordinary Communications use; verify the current intent/availability presentation.
 - Drop predecessor counters from Communications. Channel telemetry may later appear as optional statistics with independent reset.
 
