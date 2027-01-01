@@ -2,12 +2,12 @@
     <Window.Styles>
         <Style Selector="NumericUpDown.timing">
             <Setter Property="HorizontalContentAlignment" Value="Right" />
-            <Setter Property="Width" Value="144" />
+            <Setter Property="Width" Value="100" />
             <Setter Property="HorizontalAlignment" Value="Right" />
         </Style>
         <Style Selector="ComboBox.connectionValue">
             <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="MinWidth" Value="150" />
+            <Setter Property="MinWidth" Value="112" />
         </Style>
         <Style Selector="ComboBox.numericConnectionValue"><Setter Property="HorizontalContentAlignment" Value="Right" /></Style>
         <Style Selector="TextBox.crcValue">
@@ -31,6 +31,18 @@
         </Style>
         <Style Selector="Border.sectionRule">
             <Setter Property="Height" Value="1" /><Setter Property="Background" Value="#505050" /><Setter Property="Opacity" Value="0.7" /><Setter Property="Margin" Value="0,1,0,2" />
+        </Style>
+        <Style Selector="WrapPanel#ConfigurationPanel ComboBox">
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,2"/>
+        </Style>
+        <Style Selector="WrapPanel#ConfigurationPanel TextBox">
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,2"/>
+        </Style>
+        <Style Selector="WrapPanel#ConfigurationPanel NumericUpDown">
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,2"/>
+        </Style>
+        <Style Selector="WrapPanel#ConfigurationPanel CheckBox">
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="0"/>
         </Style>
     </Window.Styles>
     <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
@@ -67,13 +79,14 @@
                     </Grid>
                 </TabItem>
                 <TabItem Header="Configuration">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="ConfigurationPanel" Spacing="8">
-                    <Border Padding="12" BorderThickness="1" CornerRadius="4">
-                        <StackPanel Spacing="10">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <WrapPanel x:Name="ConfigurationPanel" Orientation="Horizontal" Margin="4" HorizontalAlignment="Left">
+                            <StackPanel VerticalAlignment="Top" Margin="0,0,12,0" Spacing="4">
+                                <Border Padding="8" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="4">
                             <TextBlock Text="Connection" FontSize="16" FontWeight="SemiBold" />
                             <Border Classes="sectionRule"/>
-                            <Grid ColumnDefinitions="100,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="8">
+                            <Grid ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
                                 <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="1" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="2" Content="↻" Width="34" Click="RefreshPorts_Click" />
                                 <TextBlock Grid.Row="1" Text="Baud" VerticalAlignment="Center" /><ComboBox x:Name="BaudBox" Classes="connectionValue numericConnectionValue" Grid.Row="1" Grid.Column="1" SelectedItem="{Binding BaudRate, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="2" Text="Data bits" VerticalAlignment="Center" /><ComboBox x:Name="DataBitsBox" Classes="connectionValue numericConnectionValue" Grid.Row="2" Grid.Column="1" SelectedItem="{Binding DataBits, Mode=TwoWay}" />
@@ -86,28 +99,32 @@
                             </Grid>
                         </StackPanel>
                     </Border>
-                    <Border Padding="12" BorderThickness="1" CornerRadius="4">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="Timing" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/>
-                            <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
-                                <TextBlock Text="Between messages" VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Column="1" Value="{Binding MillisecondsBetweenMessages, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
-                                <TextBlock Grid.Row="1" Text="Between bytes" VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Row="1" Grid.Column="1" Value="{Binding MillisecondsBetweenBytes, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
+                                <Border Padding="8" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Timing (ms)" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/>
+                            <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="3">
+                                <TextBlock Text="Between messages" ToolTip.Tip="Minimum transmit message interval; -1 disables pacing." VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Column="1" Value="{Binding MillisecondsBetweenMessages, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
+                                <TextBlock Grid.Row="1" Text="Between bytes" ToolTip.Tip="Minimum transmit byte interval; -1 disables pacing." VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Row="1" Grid.Column="1" Value="{Binding MillisecondsBetweenBytes, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
                                 <TextBlock Grid.Row="2" Text="Receive silence" VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Row="2" Grid.Column="1" Value="{Binding MaximumMillisecondsSilenceInMessage, Mode=TwoWay}" Minimum="0" Maximum="60000" FormatString="0" />
                             </Grid>
-                            <TextBlock Text="Milliseconds. -1 disables transmit pacing." TextWrapping="Wrap" Opacity="0.65" />
+                            
                         </StackPanel>
                     </Border>
-                    <Border Padding="12" BorderThickness="1" CornerRadius="4">
-                        <StackPanel Spacing="8">
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Top">
+                                <Border Padding="8" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="4">
                             <TextBlock Text="Protocol" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/>
-                            <Grid ColumnDefinitions="100,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
-                                <TextBlock Text="Layout" VerticalAlignment="Center" /><ComboBox x:Name="FrameLayoutBox" Grid.Column="1" SelectedItem="{Binding FrameLayout, Mode=TwoWay}" />
+                            <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="3">
+                                <TextBlock Text="Layout" ToolTip.Tip="S: start sequence; P: payload; E: end sequence; C: check bytes." VerticalAlignment="Center" /><ComboBox x:Name="FrameLayoutBox" Grid.Column="1" SelectedItem="{Binding FrameLayout, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="1" Text="Start" VerticalAlignment="Center" /><TextBox x:Name="StartExpressionBox" Classes="byteExpression" Grid.Row="1" Grid.Column="1" Text="{Binding StartExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
                                 <TextBlock Grid.Row="2" Text="End" VerticalAlignment="Center" /><TextBox x:Name="EndExpressionBox" Classes="byteExpression" Grid.Row="2" Grid.Column="1" Text="{Binding EndExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
                                 <TextBlock Grid.Row="3" Text="Check" VerticalAlignment="Center" /><ComboBox x:Name="CheckKindBox" Grid.Row="3" Grid.Column="1" SelectedItem="{Binding CheckKind, Mode=TwoWay}" />
                             </Grid>
-                            <TextBlock Text="S/P/E/C order is selected by Layout. Start and End use the same byte-expression syntax as Send." TextWrapping="Wrap" Opacity="0.65" />
-                            <Grid ColumnDefinitions="100,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                            
+                            <StackPanel x:Name="CrcSettingsPanel" Spacing="3">
+<TextBlock Text="CRC16" FontWeight="SemiBold"/>
+<Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="3">
                                 <TextBlock Text="Polynomial" VerticalAlignment="Center" /><TextBox x:Name="CrcPolynomialBox" Classes="crcValue" Grid.Column="1" Text="{Binding CrcPolynomial, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="1" Text="Initial" VerticalAlignment="Center" /><TextBox x:Name="CrcInitialBox" Classes="crcValue" Grid.Row="1" Grid.Column="1" Text="{Binding CrcInitialValue, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="2" Text="Residue" VerticalAlignment="Center" /><TextBox x:Name="CrcResidueBox" Classes="crcValue" Grid.Row="2" Grid.Column="1" Text="{Binding CrcExpectedResidue, Mode=TwoWay}" />
@@ -115,10 +132,11 @@
                             <CheckBox Content="Suppress messages with CRC errors" IsChecked="{Binding SuppressCrcErrors, Mode=TwoWay}" />
                             <CheckBox x:Name="CrcPostInvertBox" Content="Post-invert CRC" IsChecked="{Binding CrcPostInvert, Mode=TwoWay}" /><CheckBox x:Name="CrcMsBitFirstBox" Content="MS bit first" IsChecked="{Binding CrcMsBitFirst, Mode=TwoWay}" /><CheckBox x:Name="CrcMsByteFirstBox" Content="MS byte first" IsChecked="{Binding CrcMsByteFirst, Mode=TwoWay}" />
                         </StackPanel>
+</StackPanel>
                     </Border>
-                </StackPanel>
-            </ScrollViewer>
-
+                            </StackPanel>
+                        </WrapPanel>
+                    </ScrollViewer>
                 </TabItem>
             </TabControl>
         </Grid>

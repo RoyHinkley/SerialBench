@@ -548,6 +548,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateInstrumentSummary()
     {
+        CrcSettingsPanel.IsVisible = configuration.CheckKind == MessageCheckKind.Crc16;
         InstrumentPort.Text = configuration.PortName ?? "(no port)";
         var parity = configuration.Parity.ToString()[0];
         var stop = configuration.StopBits == SerialStopBits.OnePointFive ? "1.5" : configuration.StopBits == SerialStopBits.Two ? "2" : "1";
