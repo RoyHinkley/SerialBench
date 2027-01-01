@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
     private TraceSessionProjection? traceProjection;
     private int observedRxCount, observedTraceCount;
     private int? traceAnchor;
+    private ViewAnchor? filterOriginalAnchor, filterDisplayedAnchor;
     private SessionTextMap? receivedMap, traceMap;
     private readonly record struct ViewAnchor(SessionTextPosition Position, double VerticalDisplacement);
     private int commandHistoryIndex;
@@ -93,6 +94,7 @@ public sealed partial class MainWindow : Window
         receivedProjection = new ReceivedSessionProjection(journalReader);
         traceProjection = new TraceSessionProjection(journalReader);
         traceAnchor = null;
+        filterOriginalAnchor = filterDisplayedAnchor = null;
         LogFileBox.Text = journalReader.Path;
         traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
         ShowLatest(true);
@@ -162,7 +164,7 @@ public sealed partial class MainWindow : Window
     {
         if (receivedProjection is null || traceProjection is null) return;
         if (received) receivedProjection.ShowTail(20);
-        else { traceProjection.ShowTail(20); traceAnchor = null; }
+        else { traceProjection.ShowTail(20); traceAnchor = null; filterOriginalAnchor = filterDisplayedAnchor = null; }
         RenderWindow(received, true);
     }
     private ViewAnchor? CaptureAnchor(bool received)
@@ -227,6 +229,7 @@ public sealed partial class MainWindow : Window
             {
                 traceProjection.EnsureVisibleRange(target, target);
                 traceAnchor = traceProjection.EventOrdinal(target);
+                filterOriginalAnchor = filterDisplayedAnchor = null;
             }
             RenderWindow(received, direction > 0);
         }
@@ -241,19 +244,44 @@ public sealed partial class MainWindow : Window
     private void ApplyTraceFilter()
     {
         if (closing || traceProjection is null || receivedProjection is null) return;
-        var follow = traceAnchor is null && AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
-        if (!follow && traceAnchor is null && traceProjection.StartOrdinal < traceProjection.Count)
-            traceAnchor = traceProjection.EventOrdinal(traceProjection.StartOrdinal);
-        traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
-        if (traceAnchor is { } anchor && traceProjection.Count > 0)
+        var current = CaptureAnchor(false);
+        var follow = AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
+        // Preserve the original event across filter changes only while the displayed anchor
+        // remains stationary. A different viewport position establishes a new anchor.
+        if (current is { } visible && (filterDisplayedAnchor is not { } previous ||
+            visible.Position != previous.Position ||
+            Math.Abs(visible.VerticalDisplacement - previous.VerticalDisplacement) > SessionViewport.LayoutTolerance))
+            filterOriginalAnchor = follow ? null : visible;
+        if (follow && filterOriginalAnchor is null)
         {
-            var target = Math.Min(traceProjection.FindOrdinal(anchor), traceProjection.Count - 1);
-            traceProjection.EnsureVisibleRange(target, target);
-            RenderWindow(false, false);
+            traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
+            ShowLatest(false);
         }
-        else if (traceAnchor is null) ShowLatest(false);
-        else RenderWindow(false, false);
-        observedTraceCount = traceAnchor is null ? traceProjection.EndOrdinal : traceProjection.Count;
+        else
+        {
+            var original = filterOriginalAnchor ?? current;
+            traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
+            if (original is { } saved && traceProjection.Count > 0)
+            {
+                var target = Math.Min(traceProjection.FindOrdinal(saved.Position.RecordOrdinal), traceProjection.Count - 1);
+                var eventOrdinal = traceProjection.EventOrdinal(target);
+                traceAnchor = saved.Position.RecordOrdinal;
+                traceProjection.EnsureVisibleRange(target, target);
+                var position = eventOrdinal == saved.Position.RecordOrdinal
+                    ? saved.Position : new SessionTextPosition(eventOrdinal, 0);
+                RenderWindow(false, false, new ViewAnchor(position, saved.VerticalDisplacement));
+                DiagnosticsBox.UpdateLayout();
+                filterDisplayedAnchor = CaptureAnchor(false);
+            }
+            else if (original is null) ShowLatest(false);
+            else
+            {
+                traceAnchor = original.Value.Position.RecordOrdinal;
+                RenderWindow(false, false);
+                filterDisplayedAnchor = null;
+            }
+        }
+        observedTraceCount = traceProjection.Count;
     }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
     private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
