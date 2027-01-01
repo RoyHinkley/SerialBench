@@ -35,6 +35,9 @@ public sealed partial class MainWindow : Window
     private ReceivedSessionProjection? receivedProjection;
     private TraceSessionProjection? traceProjection;
     private int observedRxCount, observedTraceCount;
+    private bool receivedWasHidden, traceWasHidden;
+    private SessionViewport? receivedLastViewport, traceLastViewport;
+    private ViewAnchor? receivedLastAnchor, traceLastAnchor;
     private int? traceAnchor;
     private ViewAnchor? filterOriginalAnchor, filterDisplayedAnchor;
     private SessionTextMap? receivedMap, traceMap;
@@ -94,6 +97,9 @@ public sealed partial class MainWindow : Window
         receivedProjection = new ReceivedSessionProjection(journalReader);
         traceProjection = new TraceSessionProjection(journalReader);
         traceAnchor = null;
+        receivedLastViewport = traceLastViewport = null;
+        receivedLastAnchor = traceLastAnchor = null;
+        receivedWasHidden = traceWasHidden = true;
         filterOriginalAnchor = filterDisplayedAnchor = null;
         LogFileBox.Text = journalReader.Path;
         traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
@@ -141,28 +147,46 @@ public sealed partial class MainWindow : Window
             if (journalReader is null || receivedProjection is null || traceProjection is null) return;
             var rxCount = receivedProjection.Count;
             var traceCount = traceProjection.Count;
-            RefreshViewport(true, observedRxCount, rxCount);
-            RefreshViewport(false, observedTraceCount, traceCount);
-            observedRxCount = rxCount;
-            observedTraceCount = traceCount;
+            if (RefreshViewport(true, observedRxCount, rxCount)) observedRxCount = rxCount;
+            if (RefreshViewport(false, observedTraceCount, traceCount)) observedTraceCount = traceCount;
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot read session: {ex.Message}"); }
     }
 
-    private void RefreshViewport(bool received, int previousCount, int count)
+    private bool RefreshViewport(bool received, int previousCount, int count)
     {
         var box = received ? ReceivedBox : DiagnosticsBox;
         var end = received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal;
-        var geometry = GetViewport(box, end, previousCount);
-        if (geometry is null)
+        ref bool wasHidden = ref (received ? ref receivedWasHidden : ref traceWasHidden);
+        ref SessionViewport? lastViewport = ref (received ? ref receivedLastViewport : ref traceLastViewport);
+        ref ViewAnchor? lastAnchor = ref (received ? ref receivedLastAnchor : ref traceLastAnchor);
+        var current = box.IsEffectivelyVisible && box.GetVisualRoot() is not null
+            ? GetViewport(box, end, previousCount) : null;
+        if (current is null)
         {
-            if (count != previousCount && AtTail(box, end, previousCount)) ShowLatest(received);
-            return;
+            wasHidden = true;
+            return false;
+        }
+        var geometry = wasHidden ? lastViewport ?? current : current;
+        var arrivalAnchor = wasHidden ? lastAnchor : CaptureAnchor(received);
+        if (wasHidden)
+        {
+            wasHidden = false;
+            if (lastViewport is null || geometry.Value.State == SessionViewportState.TailAligned)
+            {
+                ShowLatest(received);
+                previousCount = count;
+            }
+            else if (arrivalAnchor is { } saved)
+            {
+                RestoreAnchor(received, saved);
+                box.UpdateLayout();
+            }
         }
         if (count != previousCount && geometry.Value.State != SessionViewportState.Historical)
         {
             if (geometry.Value.State == SessionViewportState.TailVisible &&
-                previousCount > 0 && count - previousCount < SessionPresentationLimits.FetchRecords && CaptureAnchor(received) is { } anchor)
+                previousCount > 0 && count - previousCount < SessionPresentationLimits.FetchRecords && arrivalAnchor is { } anchor)
             {
                 // Retain the old visible range when adding records, then consume spare space.
                 if (received) receivedProjection!.EnsureVisibleRange(
@@ -176,6 +200,9 @@ public sealed partial class MainWindow : Window
         else if (geometry.Value.State == SessionViewportState.Historical)
             MaintainVisibleWindow(received);
         UpdateTrailingSpace(received);
+        lastViewport = GetViewport(box, received ? receivedProjection!.EndOrdinal : traceProjection!.EndOrdinal, count);
+        lastAnchor = CaptureAnchor(received);
+        return true;
     }
 
     private static SessionViewport? GetViewport(TextBox box, int end, int count)
