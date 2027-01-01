@@ -27,10 +27,17 @@ SET ReceivedDataFormat Text
 SET ShowCrcBytes false
 SET DiagnosticWordWrap false
 CONNECT
+EXPECT 300000 READY
+SEND READY
+AWAIT
+SEND READY
 EXPECT 120000 Begin
 AWAIT
 SEND Ready
-SEND Inspect both signal displays: RTS indication unknown under hardware control, CTS independently indicated. Type PASS here if correct.
-EXPECT 120000 Handshake complete
+EXPECT 300000 PASS
+SEND Inspect both signal displays: RTS indication unknown under hardware control, CTS independently indicated. Send PASS from this window if correct.
+AWAIT
+EXPECT 5000 Handshake complete
+SEND PASS
 AWAIT
 DISCONNECT

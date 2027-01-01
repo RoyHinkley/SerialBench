@@ -21,8 +21,12 @@ SET CrcPostInvert true
 SET CrcMsBitFirst false
 SET CrcMsByteFirst false
 SET SuppressCrcErrors false
-SET CrcExpectedResidue 82C1
 CONNECT
+EXPECT 300000 READY
+SEND READY
+AWAIT
+SEND READY
+SET CrcExpectedResidue 82C1
 MARK Invalid check must be delivered
 EXPECT 120000 BadCheck
 AWAIT

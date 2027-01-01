@@ -27,10 +27,17 @@ SET ReceivedDataFormat Text
 SET ShowCrcBytes false
 SET DiagnosticWordWrap false
 CONNECT
+EXPECT 300000 READY
+SEND READY
+AWAIT
+SEND READY
 EXPECT 120000 Begin
 AWAIT
 SEND Ready
-SEND Unplug COM6 while idle, observe unavailable state, reconnect COM6 and wait for recovery. Then type Probe in this window.
-EXPECT 120000 Recovered
+EXPECT 300000 Probe
+SEND Unplug COM6 while idle, observe unavailable state, reconnect COM6 and wait for recovery. Then send Probe from this window.
+AWAIT
+EXPECT 5000 Recovered
+SEND Probe
 AWAIT
 DISCONNECT

@@ -22,6 +22,11 @@ SET CrcMsBitFirst false
 SET CrcMsByteFirst false
 SET SuppressCrcErrors false
 CONNECT
+EXPECT 300000 READY
+SEND READY
+AWAIT
+SEND READY
+WAIT 1000
 MARK Send valid wire frame to deliberately mismatched receiver
 EXPECT 5000 Ack
 SEND BadCheck

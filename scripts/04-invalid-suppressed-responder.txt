@@ -20,9 +20,14 @@ SET CrcExpectedResidue 82C0
 SET CrcPostInvert true
 SET CrcMsBitFirst false
 SET CrcMsByteFirst false
-SET SuppressCrcErrors true
-SET CrcExpectedResidue 82C1
+SET SuppressCrcErrors false
 CONNECT
+EXPECT 300000 READY
+SEND READY
+AWAIT
+SEND READY
+SET CrcExpectedResidue 82C1
+SET SuppressCrcErrors true
 MARK Expect suppression: inspect journal after observation interval
 WAIT 120000
 DISCONNECT

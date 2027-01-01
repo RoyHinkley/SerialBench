@@ -22,6 +22,10 @@ SET CrcMsBitFirst false
 SET CrcMsByteFirst false
 SET SuppressCrcErrors false
 CONNECT
+EXPECT 300000 READY
+SEND READY
+AWAIT
+SEND READY
 MARK 01-prefix-suffix: responder
 EXPECT 120000 Ping
 AWAIT

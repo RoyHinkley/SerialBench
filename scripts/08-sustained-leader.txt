@@ -27,6 +27,11 @@ SET ReceivedDataFormat Text
 SET ShowCrcBytes false
 SET DiagnosticWordWrap false
 CONNECT
+EXPECT 300000 READY
+SEND READY
+AWAIT
+SEND READY
+WAIT 1000
 EXPECT 5000 Ready
 SEND Begin
 AWAIT
