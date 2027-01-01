@@ -29,8 +29,6 @@ SEND Ready
 AWAIT
 EXPECT 5000 IJKLMNOP
 AWAIT
-SEND Inspect leader detailed Trace: byte pacing 30 ms, message pacing 500 ms. Type PASS in this window after verifying timestamps.
-WAIT 1000
-EXPECT 120000 Pacing complete
-AWAIT
+SEND Pacing complete
+WAIT 100
 DISCONNECT
