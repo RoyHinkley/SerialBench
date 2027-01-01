@@ -39,6 +39,19 @@ public class CommandHistoryTests
     }
 
     [Fact]
+    public void ResetCursorPreservesHistoryAndDiscardsDraft()
+    {
+        var h = new CommandHistory();
+        h.Record("A"); h.Record("B");
+        h.Recall(-1, "draft");
+        h.ResetCursor();
+        Assert.False(h.Replaying);
+        Assert.Equal(2, h.Count);
+        Assert.Equal("B", h.Recall(-1, ""));
+        Assert.Equal("", h.Recall(1, "B"));
+    }
+
+    [Fact]
     public void ClearAndZeroCapacity()
     {
         var h = new CommandHistory();
