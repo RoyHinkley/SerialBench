@@ -4,7 +4,7 @@ using SerialCommunications.Serial;
 
 namespace SerialBench.Application;
 
-/// <summary>Canonical operational setting names and textual values, independent of UI labels.</summary>
+/// <summary>Canonical user-editable setting names and textual values, independent of UI labels.</summary>
 public static class ConfigurationSetter
 {
     private static readonly Dictionary<string, PropertyInfo> Settings =
@@ -18,8 +18,13 @@ public static class ConfigurationSetter
                 nameof(TerminalConfiguration.CrcPolynomial) or nameof(TerminalConfiguration.CrcInitialValue) or
                 nameof(TerminalConfiguration.CrcExpectedResidue) or nameof(TerminalConfiguration.CrcPostInvert) or
                 nameof(TerminalConfiguration.CrcMsBitFirst) or nameof(TerminalConfiguration.CrcMsByteFirst) or
-                nameof(TerminalConfiguration.SuppressCrcErrors))
+                nameof(TerminalConfiguration.SuppressCrcErrors) || IsPresentationSetting(p.Name))
             .ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsPresentationSetting(string name) => name is
+        nameof(TerminalConfiguration.IncludeDetailedTransportEvents) or nameof(TerminalConfiguration.LogSignals) or
+        nameof(TerminalConfiguration.ReceivedDataFormat) or nameof(TerminalConfiguration.ShowCrcBytes) or
+        nameof(TerminalConfiguration.DiagnosticWordWrap);
 
     public static bool TryParse(string name, string text, out Setting? setting, out string? error)
     {
@@ -27,7 +32,7 @@ public static class ConfigurationSetter
         error = null;
         if (!Settings.TryGetValue(name, out var property))
         {
-            error = $"Unknown operational setting: {name}.";
+            error = $"Unknown setting: {name}.";
             return false;
         }
         var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
@@ -62,7 +67,8 @@ public static class ConfigurationSetter
                 error = "Value outside the supported range.";
         }
         else if (type.IsEnum && Enum.GetNames(type).Any(n => string.Equals(n, text, StringComparison.OrdinalIgnoreCase)))
-            value = Enum.Parse(type, text, true);
+            value = type == typeof(ReceivedDataFormat) && string.Equals(text, "EscapedText", StringComparison.OrdinalIgnoreCase)
+                ? ReceivedDataFormat.Text : Enum.Parse(type, text, true);
         else error = $"Invalid value for {property.Name}: {text}.";
         if (error is not null) return false;
         setting = new Setting(property, value);
@@ -79,7 +85,7 @@ public static class ConfigurationSetter
         /// <summary>Apply on the controller owner context. Validate combined protocol settings before changing a live channel.</summary>
         public void Apply(TerminalConfiguration configuration, bool connectionRequested)
         {
-            if (connectionRequested && !TerminalConfiguration.IsPhysicalSetting(Name))
+            if (connectionRequested && !TerminalConfiguration.IsPhysicalSetting(Name) && !IsPresentationSetting(Name))
             {
                 var candidate = new TerminalConfiguration();
                 foreach (var p in Settings.Values) p.SetValue(candidate, p.GetValue(configuration));
