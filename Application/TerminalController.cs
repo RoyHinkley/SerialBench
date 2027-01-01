@@ -104,7 +104,16 @@ public sealed class TerminalController
         }
         return channel.Command(bytes);
     }
-    private void CaptureTrace(TraceRecord record) => journal.Enqueue(record);
+    private volatile bool latestReceiveCheckFailed;
+    /// <summary>Whether the most recent live receive candidate failed its check, including suppressed candidates.</summary>
+    public bool LatestReceiveCheckFailed => latestReceiveCheckFailed;
+
+    private void CaptureTrace(TraceRecord record)
+    {
+        if (record.Observation is ReceivedFrameTrace rx)
+            latestReceiveCheckFailed = rx.Data.CheckValid == false;
+        journal.Enqueue(record);
+    }
     private void ForwardSignals(SerialSignalState state) => SignalsChanged?.Invoke(state);
 
     private static bool IsTimingProperty(string? propertyName) => propertyName is
