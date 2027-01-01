@@ -11,11 +11,27 @@ public class ScriptingPrerequisiteTests
     [InlineData("MillisecondsBetweenBytes", "-2")]
     [InlineData("CrcPolynomial", "10000")]
     [InlineData("Parity", "999")]
-    [InlineData("DiagnosticWordWrap", "true")]
+    [InlineData("DiagnosticWordWrap", "maybe")]
+    [InlineData("ReceivedDataFormat", "999")]
     public void RejectInvalidSetting(string name, string value)
     {
         Assert.False(ConfigurationSetter.TryParse(name, value, out _, out var error));
         Assert.NotNull(error);
+    }
+
+    [Theory]
+    [InlineData("IncludeDetailedTransportEvents", "true", true)]
+    [InlineData("LogSignals", "true", true)]
+    [InlineData("ReceivedDataFormat", "Bytes", ReceivedDataFormat.Bytes)]
+    [InlineData("ReceivedDataFormat", "EscapedText", ReceivedDataFormat.Text)]
+    [InlineData("ShowCrcBytes", "true", true)]
+    [InlineData("DiagnosticWordWrap", "true", true)]
+    public void ApplyPresentationSettingWithoutProtocolValidation(string name, string value, object expected)
+    {
+        var configuration = new TerminalConfiguration { EndExpression = @"\q" };
+        Assert.True(ConfigurationSetter.TryParse(name, value, out var setting, out _));
+        setting!.Apply(configuration, true);
+        Assert.Equal(expected, typeof(TerminalConfiguration).GetProperty(name)!.GetValue(configuration));
     }
 
     [Fact]
