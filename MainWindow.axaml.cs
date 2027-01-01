@@ -423,7 +423,20 @@ public sealed partial class MainWindow : Window
     }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
     private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
-    private bool RecallCommand(int direction) { if (commandHistory.Count == 0) return false; commandHistoryIndex = Math.Clamp(commandHistoryIndex + direction, 0, commandHistory.Count); CommandBox.Text = commandHistoryIndex == commandHistory.Count ? string.Empty : commandHistory[commandHistoryIndex]; CommandBox.CaretIndex = CommandBox.Text?.Length ?? 0; return true; }
+    private bool RecallCommand(int direction)
+    {
+        commandHistory.Capacity = configuration.CommandHistoryDepth;
+        if (commandHistory.Recall(direction, CommandBox.Text ?? string.Empty) is not { } expression) return false;
+        CommandBox.Text = expression;
+        CommandBox.CaretIndex = expression.Length;
+        return true;
+    }
+    private void ClearCommandHistory_Click(object? sender, RoutedEventArgs e) => commandHistory.Clear();
+    private void ClearCommand_Click(object? sender, RoutedEventArgs e)
+    {
+        CommandBox.Text = string.Empty;
+        CommandBox.Focus();
+    }
     private void SendCommand()
     {
         if (closing || scriptSelecting && !ScriptActive) return;
@@ -434,9 +447,9 @@ public sealed partial class MainWindow : Window
         if (channel?.Ready != true) { controller.RecordDiagnostic("Send rejected: connection unavailable.", true); return; }
         if (controller.Send(bytes))
         {
-            commandHistory.Add(expression);
-            if (commandHistory.Count > 100) commandHistory.RemoveAt(0);
-            commandHistoryIndex = commandHistory.Count; CommandBox.SelectAll();
+            commandHistory.Capacity = configuration.CommandHistoryDepth;
+            if (commandHistory.Record(expression) is { } next) CommandBox.Text = next;
+            CommandBox.SelectAll();
         }
         else controller.RecordDiagnostic("Manual send rejected by channel.", true);
     }

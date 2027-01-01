@@ -53,6 +53,7 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
     private ReceivedDataFormat receivedDataFormat;
     private bool showCrcBytes;
     private bool diagnosticWordWrap;
+    private int commandHistoryDepth = 100;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler<ConfigurationChangedEventArgs>? Changed;
@@ -85,6 +86,8 @@ public sealed class TerminalConfiguration : INotifyPropertyChanged
     public ReceivedDataFormat ReceivedDataFormat { get => receivedDataFormat; set => Set(ref receivedDataFormat, value); }
     public bool ShowCrcBytes { get => showCrcBytes; set => Set(ref showCrcBytes, value); }
     public bool DiagnosticWordWrap { get => diagnosticWordWrap; set => Set(ref diagnosticWordWrap, value); }
+
+    public int CommandHistoryDepth { get => commandHistoryDepth; set => Set(ref commandHistoryDepth, Math.Max(0, value)); }
 
     [JsonIgnore] public static string LastConfigurationPath => Path.Combine(AppContext.BaseDirectory, LastConfigurationFileName);
 
