@@ -22,7 +22,7 @@ public sealed partial class MainWindow : Window
     private readonly AppSettings settings = AppSettings.Load();
     private readonly TerminalConfiguration configuration = TerminalConfiguration.LoadLast();
     private readonly DispatcherTimer journalTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private readonly List<string> commandHistory = [];
+    private readonly CommandHistory commandHistory = new();
     private readonly TerminalController controller;
     private readonly ScriptExecutor scriptExecutor;
     private CancellationTokenSource? scriptCancellation;
