@@ -9,7 +9,7 @@ SET RtsEnable true
 SET DtrEnable true
 SET MillisecondsBetweenMessages -1
 SET MillisecondsBetweenBytes -1
-SET MaximumMillisecondsSilenceInMessage 20
+SET MaximumMillisecondsSilenceInMessage 100
 SET FrameLayout SPE
 SET StartExpression \x02
 SET EndExpression \x03
