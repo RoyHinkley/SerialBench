@@ -42,7 +42,6 @@ public sealed partial class MainWindow : Window
     private ViewAnchor? filterOriginalAnchor, filterDisplayedAnchor;
     private SessionTextMap? receivedMap, traceMap;
     private readonly record struct ViewAnchor(SessionTextPosition Position, double VerticalDisplacement);
-    private int commandHistoryIndex;
 
     public MainWindow()
     {
@@ -429,6 +428,7 @@ public sealed partial class MainWindow : Window
         if (commandHistory.Recall(direction, CommandBox.Text ?? string.Empty) is not { } expression) return false;
         CommandBox.Text = expression;
         CommandBox.CaretIndex = expression.Length;
+        CommandBox.SelectionStart = CommandBox.SelectionEnd = expression.Length;
         return true;
     }
     private void ClearCommandHistory_Click(object? sender, RoutedEventArgs e) => commandHistory.Clear();
@@ -449,8 +449,9 @@ public sealed partial class MainWindow : Window
         if (controller.Send(bytes))
         {
             commandHistory.Capacity = configuration.CommandHistoryDepth;
-            if (commandHistory.Record(expression) is { } next) CommandBox.Text = next;
-            CommandBox.SelectAll();
+            CommandBox.Text = commandHistory.Record(expression) ?? string.Empty;
+            CommandBox.CaretIndex = CommandBox.Text.Length;
+            CommandBox.SelectionStart = CommandBox.SelectionEnd = CommandBox.CaretIndex;
         }
         else controller.RecordDiagnostic("Manual send rejected by channel.", true);
     }
