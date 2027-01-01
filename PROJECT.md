@@ -158,3 +158,5 @@ Local UI and scripting validation passed, including paired Ping/Pong, timeout an
 ### Physical qualification: pacing
 
 Test 05 initially exposed independent message pacing being bypassed by byte pacing in SerialCommunications. Corrected in library commit 879ca066; local library tests 305 passed, 32 skipped. Unchanged physical scripts rerun successfully: message gaps 508 and 502 ms (500 ms minimum), 24 intra-frame gaps 30–46 ms (30 ms minimum), mean 33.375 ms. Host-side timing evidence. Test 05 passed. Script presentation SET support also validated locally (94 SerialBench tests passed).
+
+- UI refinement: make asserted, deasserted and unknown signal indicators unambiguously distinguishable, including hardware-owned RTS; do not rely on subtly different gray shades.
