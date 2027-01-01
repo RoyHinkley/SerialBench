@@ -6,13 +6,13 @@ public sealed class SessionViewportTests
 {
     [Theory]
     [InlineData(0, 100, null, SessionViewportState.Empty)]
-    [InlineData(20, 100, 120, SessionViewportState.TailAligned)]
+    [InlineData(20, 100, 120.0, SessionViewportState.TailAligned)]
     [InlineData(20, 100, 120.4, SessionViewportState.TailAligned)]
     [InlineData(20, 100, 119.6, SessionViewportState.TailAligned)]
-    [InlineData(20, 100, 80, SessionViewportState.TailVisible)]
-    [InlineData(20, 100, 20, SessionViewportState.TailVisible)]
-    [InlineData(20, 100, 121, SessionViewportState.Historical)]
-    [InlineData(20, 100, 2000, SessionViewportState.Historical)]
+    [InlineData(20, 100, 80.0, SessionViewportState.TailVisible)]
+    [InlineData(20, 100, 20.0, SessionViewportState.TailVisible)]
+    [InlineData(20, 100, 121.0, SessionViewportState.Historical)]
+    [InlineData(20, 100, 2000.0, SessionViewportState.Historical)]
     public void StateUsesActualTailEnd(double top, double height, double? tail, SessionViewportState expected)
         => Assert.Equal(expected, new SessionViewport(top, height, tail).State);
 
