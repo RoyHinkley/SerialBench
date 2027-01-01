@@ -196,8 +196,12 @@ public sealed partial class MainWindow : Window
         var origin = presenter.TranslatePoint(new Point(0, 0), scroll);
         if (origin is null) return;
         var delta = origin.Value.Y + presenter.TextLayout.HitTestTextPosition(index).Y - anchor.VerticalDisplacement;
-        scroll.Offset = new Vector(scroll.Offset.X, Math.Clamp(scroll.Offset.Y + delta, 0,
-            Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
+        var requested = scroll.Offset.Y + delta;
+        var maximum = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
+        var clamped = Math.Clamp(requested, 0, maximum);
+        if (!received) System.Diagnostics.Debug.WriteLine($"[TraceRestore] anchor={anchor}, index={index}, origin={origin.Value.Y:F3}, delta={delta:F3}, requested={requested:F3}, maximum={maximum:F3}, clamped={clamped:F3}");
+        scroll.Offset = new Vector(scroll.Offset.X, clamped);
+        if (!received) System.Diagnostics.Debug.WriteLine($"[TraceRestore] actual={scroll.Offset.Y:F3}");
     }
 
     private void RenderWindow(bool received, bool end, ViewAnchor? anchor = null)
@@ -241,9 +245,20 @@ public sealed partial class MainWindow : Window
     private void OlderTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, -1);
     private void NewerTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 1);
     private void LatestTrace_Click(object? sender, RoutedEventArgs e) => Browse(false, 0);
+    private int filterDebugSequence;
+
+    [System.Diagnostics.Conditional("DEBUG")]
+    private void DebugFilterViewport(int sequence, string phase)
+    {
+        var scroll = DiagnosticsBox.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] {phase}: offset={scroll?.Offset.Y:F3}, viewport={scroll?.Viewport.Height:F3}, extent={scroll?.Extent.Height:F3}, anchor={CaptureAnchor(false)}");
+    }
+
     private void ApplyTraceFilter()
     {
         if (closing || traceProjection is null || receivedProjection is null) return;
+        var sequence = ++filterDebugSequence;
+        DebugFilterViewport(sequence, "before");
         var current = CaptureAnchor(false);
         var follow = AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
         // Preserve the original event across filter changes only while the displayed anchor
@@ -252,6 +267,7 @@ public sealed partial class MainWindow : Window
             visible.Position != previous.Position ||
             Math.Abs(visible.VerticalDisplacement - previous.VerticalDisplacement) > SessionViewport.LayoutTolerance))
             filterOriginalAnchor = follow ? null : visible;
+        System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] detail={configuration.IncludeDetailedTransportEvents}, noisy={configuration.LogSignals}, follow={follow}, previous={filterDisplayedAnchor}, original={filterOriginalAnchor}");
         if (follow && filterOriginalAnchor is null)
         {
             traceProjection.SetFilter(configuration.IncludeDetailedTransportEvents, configuration.LogSignals);
@@ -269,6 +285,7 @@ public sealed partial class MainWindow : Window
                 traceProjection.EnsureVisibleRange(target, target);
                 var position = eventOrdinal == saved.Position.RecordOrdinal
                     ? saved.Position : new SessionTextPosition(eventOrdinal, 0);
+                System.Diagnostics.Debug.WriteLine($"[TraceFilter {sequence}] target projection ordinal={target}, event={eventOrdinal}, position={position}, staged=[{traceProjection.StartOrdinal},{traceProjection.EndOrdinal})");
                 RenderWindow(false, false, new ViewAnchor(position, saved.VerticalDisplacement));
                 DiagnosticsBox.UpdateLayout();
                 filterDisplayedAnchor = CaptureAnchor(false);
@@ -282,6 +299,10 @@ public sealed partial class MainWindow : Window
             }
         }
         observedTraceCount = traceProjection.Count;
+        DebugFilterViewport(sequence, "immediate");
+#if DEBUG
+        Dispatcher.UIThread.Post(() => DebugFilterViewport(sequence, "deferred"), DispatcherPriority.Background);
+#endif
     }
     private void Send_Click(object? sender, RoutedEventArgs e) => SendCommand();
     private void CommandBox_KeyDown(object? sender, KeyEventArgs e) { switch (e.Key) { case Key.Enter: e.Handled = true; SendCommand(); break; case Key.Up: e.Handled = RecallCommand(-1); break; case Key.Down: e.Handled = RecallCommand(1); break; } }
