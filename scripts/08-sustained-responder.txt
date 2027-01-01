@@ -21,6 +21,11 @@ SET CrcPostInvert true
 SET CrcMsBitFirst false
 SET CrcMsByteFirst false
 SET SuppressCrcErrors false
+SET IncludeDetailedTransportEvents false
+SET LogSignals false
+SET ReceivedDataFormat Text
+SET ShowCrcBytes false
+SET DiagnosticWordWrap false
 CONNECT
 EXPECT 120000 Begin
 AWAIT
