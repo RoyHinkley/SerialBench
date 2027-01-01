@@ -160,7 +160,7 @@ public sealed partial class MainWindow : Window
         ref bool wasHidden = ref (received ? ref receivedWasHidden : ref traceWasHidden);
         ref SessionViewport? lastViewport = ref (received ? ref receivedLastViewport : ref traceLastViewport);
         ref ViewAnchor? lastAnchor = ref (received ? ref receivedLastAnchor : ref traceLastAnchor);
-        var current = box.IsEffectivelyVisible && box.GetVisualRoot() is not null
+        var current = box.IsEffectivelyVisible && TopLevel.GetTopLevel(box) is not null
             ? GetViewport(box, end, previousCount) : null;
         if (current is null)
         {
