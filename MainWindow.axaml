@@ -35,8 +35,8 @@
     </Window.Styles>
     <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
         <Grid ColumnDefinitions="360,*" ColumnSpacing="14">
-            <ScrollViewer x:Name="ConfigurationPanel" Grid.Column="0" VerticalScrollBarVisibility="Auto">
-                <StackPanel Spacing="12">
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ConfigurationPanel" Spacing="12">
                     <Border Padding="12" BorderThickness="1" CornerRadius="4">
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Connection" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" /><TextBlock x:Name="ConnectionStatus" Grid.Column="1" Text="Disconnected" VerticalAlignment="Center" Opacity="0.75" /></Grid>
