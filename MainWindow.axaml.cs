@@ -380,11 +380,15 @@ public sealed partial class MainWindow : Window
                 if (scroll is not null && textPresenter is not null &&
                     textPresenter.TranslatePoint(new Point(0, 0), scroll) is { } origin)
                 {
-                    var target = scroll.Offset.Y + origin.Y + textPresenter.TextLayout.Height - scroll.Viewport.Height;
+                    // The Fluent TextBox places the presenter at the content origin.
+                    // Round upward to a physical pixel so layout rounding cannot clip the tail.
+                    var scale = TopLevel.GetTopLevel(box)?.RenderScaling ?? 1.0;
+                    var target = Math.Ceiling((textPresenter.TextLayout.Height - scroll.Viewport.Height) * scale) / scale;
                     var requested = Math.Max(end ? 0 : scroll.Offset.Y, target);
                     DebugViewport(received, $"align: end={end}, followVisibleTail={followVisibleTail}, origin={origin.Y:F3}, textHeight={textPresenter.TextLayout.Height:F3}, requested={requested:F3}", null);
                     scroll.Offset = new Vector(scroll.Offset.X, requested);
-                    DebugViewport(received, "after offset assignment", null);
+                    box.UpdateLayout();
+                    DebugViewport(received, "after offset assignment and layout", null);
                 }
             }
         }
