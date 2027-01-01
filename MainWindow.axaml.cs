@@ -142,13 +142,46 @@ public sealed partial class MainWindow : Window
             var rxCount = receivedProjection.Count;
             var traceCount = traceProjection.Count;
             var followReceived = AtTail(ReceivedBox, receivedProjection.EndOrdinal, observedRxCount);
-            var followTrace = traceAnchor is null && AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
+            var followTrace = AtTail(DiagnosticsBox, traceProjection.EndOrdinal, observedTraceCount);
             if (followReceived && rxCount != observedRxCount) ShowLatest(true);
             if (followTrace && traceCount != observedTraceCount) ShowLatest(false);
+            if (!followReceived) MaintainVisibleWindow(true);
+            if (!followTrace) MaintainVisibleWindow(false);
             observedRxCount = rxCount;
             observedTraceCount = traceCount;
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot read session: {ex.Message}"); }
+    }
+
+    private void MaintainVisibleWindow(bool received)
+    {
+        if (receivedProjection is null || traceProjection is null) return;
+        var box = received ? ReceivedBox : DiagnosticsBox;
+        var map = received ? receivedMap : traceMap;
+        var scroll = box.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (map is null || scroll is null || presenter is null ||
+            !box.IsVisible || scroll.Viewport.Height <= 0) return;
+        var origin = presenter.TranslatePoint(new Point(0, 0), scroll);
+        if (origin is null) return;
+        var layout = presenter.TextLayout;
+        var top = Math.Max(0, -origin.Value.Y);
+        var bottom = Math.Max(top, scroll.Viewport.Height - origin.Value.Y - 0.01);
+        var firstIndex = Math.Clamp(layout.HitTestPoint(new Point(0, top)).TextPosition, 0, map.Text.Length);
+        var lastIndex = Math.Clamp(layout.HitTestPoint(new Point(0, bottom)).TextPosition, 0, map.Text.Length);
+        if (map.Capture(firstIndex) is not { } first || map.Capture(lastIndex) is not { } last) return;
+        var start = received ? receivedProjection.StartOrdinal : traceProjection.StartOrdinal;
+        var end = received ? receivedProjection.EndOrdinal : traceProjection.EndOrdinal;
+        var firstOrdinal = received ? first.RecordOrdinal : traceProjection.FindOrdinal(first.RecordOrdinal);
+        var lastOrdinal = received ? last.RecordOrdinal : traceProjection.FindOrdinal(last.RecordOrdinal);
+        if (firstOrdinal < start || lastOrdinal >= end || lastOrdinal < firstOrdinal) return;
+        var anchor = new ViewAnchor(first, origin.Value.Y + layout.HitTestTextPosition(firstIndex).Y);
+        if (received) receivedProjection.EnsureVisibleRange(firstOrdinal, lastOrdinal);
+        else traceProjection.EnsureVisibleRange(firstOrdinal, lastOrdinal);
+        var newStart = received ? receivedProjection.StartOrdinal : traceProjection.StartOrdinal;
+        var newEnd = received ? receivedProjection.EndOrdinal : traceProjection.EndOrdinal;
+        if (start == newStart && end == newEnd) return;
+        RenderWindow(received, false, anchor);
     }
 
     private static bool AtTail(TextBox box, int end, int count)
