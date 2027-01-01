@@ -41,6 +41,12 @@ public sealed class CommandHistory
         return null;
     }
 
+    public void ResetCursor()
+    {
+        cursor = entries.Count;
+        draft = string.Empty;
+    }
+
     public void Clear()
     {
         entries.Clear();
