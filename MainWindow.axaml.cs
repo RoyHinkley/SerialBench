@@ -290,7 +290,61 @@ public sealed partial class MainWindow : Window
         ShowJournalStatus(null);
         UpdateConnectionState();
     }
-    private async void NewJournal_Click(object? sender, RoutedEventArgs e) => await NewJournalAsync();
+    private async void NewJournal_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing || ScriptActive || journalSwitching) return;
+        try
+        {
+            Directory.CreateDirectory(settings.ResolvedLogFolder);
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "New Journal", DefaultExtension = "sbss",
+                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedLogFolder),
+                SuggestedFileName = Path.GetFileName(SessionWorkspace.CreateAutomaticPath(settings.ResolvedLogFolder, DateTime.Now)),
+                FileTypeChoices = [new FilePickerFileType("SerialBench journal") { Patterns = ["*.sbss"] }]
+            });
+            if (file?.TryGetLocalPath() is not { } path || closing || ScriptActive) return;
+            if (File.Exists(path) && new FileInfo(path).Length != 0)
+            {
+                await ShowMessage("New Journal", "Choose a new filename. Existing journals are not overwritten.");
+                return;
+            }
+            await OpenJournalAsync(path);
+        }
+        catch (Exception ex) { ShowJournalStatus($"Cannot create journal: {ex.Message}"); }
+    }
+
+    private async void ExportJournal_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing || ScriptActive || journalSwitching || journalReader is null) return;
+        journalSwitching = true;
+        UpdateConnectionState();
+        try
+        {
+            var reader = journalReader;
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Journal", DefaultExtension = "txt",
+                SuggestedFileName = Path.GetFileNameWithoutExtension(reader.Path) + ".txt",
+                FileTypeChoices = [new FilePickerFileType("Text") { Patterns = ["*.txt"] }]
+            });
+            if (file?.TryGetLocalPath() is not { } path || closing) return;
+            if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(reader.Path), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                throw new IOException("Cannot export over the active journal.");
+            var count = reader.Count(JournalSequence.All);
+            await Task.Run(() =>
+            {
+                using var writer = new StreamWriter(path);
+                for (var i = 0; i < count; i++)
+                {
+                    var record = reader.Read(JournalSequence.All, i);
+                    writer.WriteLine($"{record.TimestampUtc:O}  {SessionTextRenderer.RenderTrace(record)}");
+                }
+            });
+        }
+        catch (Exception ex) { await ShowMessage("Export Journal", ex.Message); }
+        finally { journalSwitching = false; UpdateConnectionState(); }
+    }
     private async void OpenJournal_Click(object? sender, RoutedEventArgs e)
     {
         if (closing || ScriptActive) return;
@@ -298,7 +352,8 @@ public sealed partial class MainWindow : Window
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Open SerialBench session",
+                Title = "Open Journal",
+                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedLogFolder),
                 AllowMultiple = false,
                 FileTypeFilter = [new FilePickerFileType("SerialBench sessions") { Patterns = ["*.sbss"] }]
             });
@@ -691,6 +746,7 @@ public sealed partial class MainWindow : Window
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = "Run SerialBench script",
+                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedScriptFolder),
                 AllowMultiple = false
             });
             if (closing || files.Count == 0) return;
@@ -766,6 +822,7 @@ public sealed partial class MainWindow : Window
         var interactive = !closing && !ScriptActive && !scriptSelecting;
         ConfigurationPanel.IsEnabled = SessionPanel.IsEnabled = interactive;
         NewJournalMenu.IsEnabled = OpenJournalMenu.IsEnabled = interactive && !journalSwitching;
+        ExportJournalMenu.IsEnabled = interactive && !journalSwitching && journalReader is not null;
         NewConfigurationMenu.IsEnabled = OpenConfigurationMenu.IsEnabled = CanReplaceConfiguration && !profileDialogActive;
         PreferencesMenu.IsEnabled = SaveConfigurationMenu.IsEnabled = interactive && !profileDialogActive;
         CommunicationsPanel.IsEnabled = TracePanel.IsEnabled = !closing;
