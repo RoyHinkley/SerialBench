@@ -57,10 +57,10 @@ public sealed class SessionWorkspaceTests
             var first = SessionWorkspace.CreateAutomaticPath(directory, now);
             File.WriteAllBytes(first, []);
             var second = SessionWorkspace.CreateAutomaticPath(directory, now);
-            Assert.EndsWith("serialbench-2026-10-26_140304-2.sbss", second, StringComparison.OrdinalIgnoreCase);
+            Assert.EndsWith("serialbench-2026-10-26_140304-2.sbj", second, StringComparison.OrdinalIgnoreCase);
         }
         finally { Directory.Delete(directory, recursive: true); }
     }
 
-    private static string TempPath() => System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"SerialBench-{Guid.NewGuid():N}.sbss");
+    private static string TempPath() => System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"SerialBench-{Guid.NewGuid():N}.sbj");
 }

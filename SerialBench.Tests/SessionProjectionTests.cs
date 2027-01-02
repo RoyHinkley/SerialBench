@@ -95,5 +95,5 @@ public sealed class SessionProjectionTests
         finally { File.Delete(path); }
     }
 
-    private static string TempPath() => Path.Combine(Path.GetTempPath(), $"SerialBench-{Guid.NewGuid():N}.sbss");
+    private static string TempPath() => Path.Combine(Path.GetTempPath(), $"SerialBench-{Guid.NewGuid():N}.sbj");
 }

@@ -4,7 +4,7 @@ namespace SerialBench.Tests;
 
 public sealed class JournalWriterTests
 {
-    private static string TempPath() => Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbss");
+    private static string TempPath() => Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbj");
     private static Task Bound(Task task) => task.WaitAsync(TimeSpan.FromSeconds(10));
 
     [Fact]

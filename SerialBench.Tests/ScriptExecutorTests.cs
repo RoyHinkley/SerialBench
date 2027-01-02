@@ -8,7 +8,7 @@ public class ScriptExecutorTests
     [Fact]
     public async Task ExecutesSettingsAndMarks()
     {
-        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbss");
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbj");
         var configuration = new TerminalConfiguration();
         var controller = new TerminalController(configuration);
         try
@@ -26,7 +26,7 @@ public class ScriptExecutorTests
     [Fact]
     public async Task TimeoutTerminatesBeforeAwait()
     {
-        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbss");
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbj");
         var configuration = new TerminalConfiguration();
         var controller = new TerminalController(configuration);
         try
@@ -58,7 +58,7 @@ public class ScriptExecutorTests
     [Fact]
     public async Task CancellationStopsSubsequentCommands()
     {
-        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbss");
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sbj");
         var configuration = new TerminalConfiguration();
         var controller = new TerminalController(configuration);
         try

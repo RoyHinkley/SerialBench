@@ -140,5 +140,5 @@ public sealed class SessionCaptureTests
         finally { File.Delete(first); File.Delete(second); }
     }
 
-    private static string TempPath() => Path.Combine(Path.GetTempPath(), $"SerialBench-{Guid.NewGuid():N}.sbss");
+    private static string TempPath() => Path.Combine(Path.GetTempPath(), $"SerialBench-{Guid.NewGuid():N}.sbj");
 }

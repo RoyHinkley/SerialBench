@@ -51,11 +51,13 @@ The **Trace** tab shows how traffic is transported and processed, including succ
 
 ### 6. Manage session journals
 
-A new `.sbss` file is created at startup. **New** starts another journal; **Open** opens an existing journal for browsing and subsequent append. The Session field identifies the current file. Browsing an existing file does not by itself append records. Session files are not automatically deleted. Recording failure or discarded observations are displayed explicitly. Interactive communication remains available; select another journal to resume recording after a storage failure. A discontinuity marker in the journal identifies discarded observations and their source timestamp range.
+The SerialBench Journal extension is `.sbj`. A new `.sbj` file is created at startup. **New** starts another journal; **Open** opens an existing journal for browsing and subsequent append. The Session field identifies the current file. Browsing an existing file does not by itself append records. Session files are not automatically deleted. Recording failure or discarded observations are displayed explicitly. Interactive communication remains available; select another journal to resume recording after a storage failure. A discontinuity marker in the journal identifies discarded observations and their source timestamp range.
 
 A dedicated writer publishes records when caught up, at the staging limit, or approximately every 50 milliseconds under continuous load; the displayed history contains published records only. Publication is to the operating system file cache, not a physical-media durability guarantee. A machine failure can lose the final buffered interval. Session files preserve observation timestamps rather than UI delivery time, and chronological file order reflects application admission order, not an independently measured physical-wire timeline. Shutdown waits for pending library notifications within a bounded application-side budget; an incomplete drain is reported rather than claimed complete. Journal closure is independently bounded; a delay over one second is reported and an incomplete close after five seconds permits exit.
 
 ## Session file format (1.0)
+
+The `.sbj` extension identifies SerialBench Journal files. The original binary signature is retained; existing `.sbss` journals of format 1.0 can be renamed to `.sbj` without conversion.
 
 All multibyte integers are little-endian. The file begins with ASCII `SBSS`, then one byte each for major (1) and minor (0).
 

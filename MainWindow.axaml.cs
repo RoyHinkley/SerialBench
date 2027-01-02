@@ -298,10 +298,10 @@ public sealed partial class MainWindow : Window
             Directory.CreateDirectory(settings.ResolvedLogFolder);
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "New Journal", DefaultExtension = "sbss",
+                Title = "New Journal", DefaultExtension = "sbj",
                 SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedLogFolder),
                 SuggestedFileName = Path.GetFileName(SessionWorkspace.CreateAutomaticPath(settings.ResolvedLogFolder, DateTime.Now)),
-                FileTypeChoices = [new FilePickerFileType("SerialBench journal") { Patterns = ["*.sbss"] }]
+                FileTypeChoices = [new FilePickerFileType("SerialBench journal") { Patterns = ["*.sbj"] }]
             });
             if (file?.TryGetLocalPath() is not { } path || closing || ScriptActive) return;
             var overwrite = File.Exists(path) && new FileInfo(path).Length != 0;
@@ -352,7 +352,7 @@ public sealed partial class MainWindow : Window
                 Title = "Open Journal",
                 SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedLogFolder),
                 AllowMultiple = false,
-                FileTypeFilter = [new FilePickerFileType("SerialBench sessions") { Patterns = ["*.sbss"] }]
+                FileTypeFilter = [new FilePickerFileType("SerialBench journal") { Patterns = ["*.sbj"] }]
             });
             if (!closing && !ScriptActive && files.Count != 0 && files[0].TryGetLocalPath() is { } path)
                 await OpenJournalAsync(path);

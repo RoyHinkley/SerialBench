@@ -48,9 +48,9 @@ public sealed class SessionWorkspace : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory.CreateDirectory(directory);
         var baseName = $"serialbench-{localNow:yyyy-MM-dd_HHmmss}";
-        var candidate = System.IO.Path.Combine(directory, baseName + ".sbss");
+        var candidate = System.IO.Path.Combine(directory, baseName + ".sbj");
         for (var suffix = 2; File.Exists(candidate); suffix++)
-            candidate = System.IO.Path.Combine(directory, $"{baseName}-{suffix}.sbss");
+            candidate = System.IO.Path.Combine(directory, $"{baseName}-{suffix}.sbj");
         return candidate;
     }
 
