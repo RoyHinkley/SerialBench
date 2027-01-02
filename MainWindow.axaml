@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="using:SerialBench.Application" xmlns:shapes="using:Avalonia.Controls.Shapes" x:Class="SerialBench.MainWindow" x:DataType="app:TerminalConfiguration" Title="SerialBench" Width="1180" Height="780" MinWidth="620" MinHeight="600" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="32">
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="using:SerialBench.Application" xmlns:shapes="using:Avalonia.Controls.Shapes" x:Class="SerialBench.MainWindow" x:DataType="app:TerminalConfiguration" Title="SerialBench" Width="1180" Height="780" MinWidth="620" MinHeight="600">
     <Window.Styles>
         <Style Selector="NumericUpDown.timing">
             <Setter Property="HorizontalContentAlignment" Value="Right" />
@@ -56,9 +56,9 @@
             <Setter Property="RenderTransform" Value="translateY(-3.5px)"/>
         </Style>
     </Window.Styles>
-    <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="12">
-        <Border Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}" Height="32" Padding="8,0" Margin="-16,-16,-16,0"><Menu HorizontalAlignment="Left" VerticalAlignment="Center"><MenuItem Header="_File"><MenuItem Header="_New"><MenuItem x:Name="NewJournalMenu" Header="Journal" Click="NewJournal_Click"/><MenuItem Header="Configuration" IsEnabled="False"/><MenuItem Header="Script" IsEnabled="False"/></MenuItem><MenuItem Header="_Open"><MenuItem x:Name="OpenJournalMenu" Header="Journal…" Click="OpenJournal_Click"/><MenuItem x:Name="OpenConfigurationMenu" Header="Configuration…" Click="OpenConfiguration_Click"/><MenuItem Header="Script…" Click="RunScript_Click"/></MenuItem><MenuItem x:Name="SaveConfigurationMenu" Header="Save Configuration…" Click="SaveConfiguration_Click"/><MenuItem Header="Save Script" IsEnabled="False"/><MenuItem Header="Save Script As…" IsEnabled="False"/><MenuItem Header="Export Journal…" IsEnabled="False"/><Separator/><MenuItem Header="Preferences…" IsEnabled="False"/><Separator/><MenuItem Header="E_xit" Click="Exit_Click"/></MenuItem><MenuItem Header="_Help"><MenuItem Header="Byte expressions" IsEnabled="False"/><MenuItem Header="Frame layouts" IsEnabled="False"/><MenuItem Header="Script language" IsEnabled="False"/><Separator/><MenuItem Header="About SerialBench" IsEnabled="False"/></MenuItem></Menu></Border>
-        <Grid Grid.Row="1" ColumnDefinitions="218,*" ColumnSpacing="14">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+        <Border Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}" Height="30" Padding="8,0"><Menu HorizontalAlignment="Left" VerticalAlignment="Center"><MenuItem Header="_File"><MenuItem Header="_New"><MenuItem x:Name="NewJournalMenu" Header="Journal" Click="NewJournal_Click"/><MenuItem Header="Configuration" IsEnabled="False"/><MenuItem Header="Script" IsEnabled="False"/></MenuItem><MenuItem Header="_Open"><MenuItem x:Name="OpenJournalMenu" Header="Journal…" Click="OpenJournal_Click"/><MenuItem x:Name="OpenConfigurationMenu" Header="Configuration…" Click="OpenConfiguration_Click"/><MenuItem Header="Script…" Click="RunScript_Click"/></MenuItem><MenuItem x:Name="SaveConfigurationMenu" Header="Save Configuration…" Click="SaveConfiguration_Click"/><MenuItem Header="Save Script" IsEnabled="False"/><MenuItem Header="Save Script As…" IsEnabled="False"/><MenuItem Header="Export Journal…" IsEnabled="False"/><Separator/><MenuItem Header="Preferences…" IsEnabled="False"/><Separator/><MenuItem Header="E_xit" Click="Exit_Click"/></MenuItem><MenuItem Header="_Help"><MenuItem Header="Byte expressions" IsEnabled="False"/><MenuItem Header="Frame layouts" IsEnabled="False"/><MenuItem Header="Script language" IsEnabled="False"/><Separator/><MenuItem Header="About SerialBench" IsEnabled="False"/></MenuItem></Menu></Border>
+        <Grid Grid.Row="1" Margin="8,0,8,0" ColumnDefinitions="218,*" ColumnSpacing="14">
             <Border Grid.Column="0" VerticalAlignment="Top" BorderThickness="1" BorderBrush="#707070" CornerRadius="4" Padding="10">
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"><TextBlock x:Name="InstrumentPort" FontWeight="SemiBold"/><TextBlock x:Name="ConnectionStatus" Grid.Column="1" Text="Disconnected"/></Grid>
@@ -155,7 +155,7 @@
                 </TabItem>
             </TabControl>
         </Grid>
-        <StackPanel Grid.Row="2" Spacing="4">
+        <StackPanel Grid.Row="2" Margin="8,0,8,8" Spacing="4">
             <Grid IsVisible="False" x:Name="SessionPanel" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8"><TextBlock Text="Session" VerticalAlignment="Center"/><TextBox x:Name="LogFileBox" Grid.Column="1" IsReadOnly="True"/><Button Grid.Column="2" Content="New" Click="NewJournal_Click"/><Button Grid.Column="3" Content="Open…" Click="OpenJournal_Click"/></Grid>
             <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8"><Button x:Name="RunScriptButton" Content="Run Script…" Click="RunScript_Click"/><Button x:Name="StopScriptButton" Grid.Column="1" Content="Stop Script" Click="StopScript_Click" IsEnabled="False"/><TextBlock x:Name="ScriptStatus" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
             <TextBlock x:Name="JournalStatus" Foreground="OrangeRed" TextWrapping="Wrap"/>
