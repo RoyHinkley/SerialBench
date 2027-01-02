@@ -359,8 +359,53 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot open session: {ex.Message}"); }
     }
-    private void ShowJournalStatus(string? message) =>
-        JournalStatus.Text = message ?? string.Empty;
+    private string? lastAlarm;
+    private void ShowJournalStatus(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message) || message == lastAlarm) return;
+        lastAlarm = message;
+        JournalStatus.Text = message;
+        ToolTip.SetTip(AlarmButton, message);
+        AlarmButton.IsVisible = AlarmPanel.IsVisible = true;
+    }
+
+    private void Alarm_Click(object? sender, RoutedEventArgs e) => AlarmPanel.IsVisible = true;
+    private void DismissAlarm_Click(object? sender, RoutedEventArgs e) => AlarmPanel.IsVisible = false;
+
+    private async void ByteHelp_Click(object? sender, RoutedEventArgs e) =>
+        await ShowMessage("Byte expressions", """
+            Printable ASCII characters represent themselves.
+            \\ represents a backslash.
+            \r, \n and \t represent carriage return, line feed and tab.
+            \xHH represents one byte using two hexadecimal digits.
+            Example: Hello\r\n
+            """);
+
+    private async void FrameHelp_Click(object? sender, RoutedEventArgs e) =>
+        await ShowMessage("Frame layouts", """
+            S = start sequence (prefix)
+            P = payload
+            C = message check bytes
+            E = end sequence (suffix)
+
+            The selected layout determines the order of these components on the wire. The message check is calculated over the payload. A layout without C does not transmit check bytes.
+            """);
+
+    private async void ScriptHelp_Click(object? sender, RoutedEventArgs e) =>
+        await ShowMessage("Script language", """
+            One command per line; blank lines and lines beginning with # are ignored. Command names are case-insensitive.
+
+            SET property value
+            CONNECT
+            DISCONNECT
+            SEND byte-expression
+            WAIT milliseconds
+            EXPECT timeout-ms byte-expression
+            AWAIT
+            MARK text
+
+            EXPECT arms an exact payload match without blocking. AWAIT waits for its result. Only one EXPECT may be outstanding. Arm EXPECT before SEND when expecting a reply. Errors and timeouts stop execution.
+            """);
 
     private void RefreshPublishedJournal()
     {
