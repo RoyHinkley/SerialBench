@@ -733,6 +733,74 @@ public sealed partial class MainWindow : Window
         DiagnosticsBox.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, configuration.DiagnosticWordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
         if (anchor is { } saved) RestoreAnchor(false, saved);
     }
+    private string? scriptPath;
+    private string savedScript = string.Empty;
+    private bool ScriptDirty => (ScriptEditor.Text ?? string.Empty) != savedScript;
+
+    private void SetScript(string? path, string text)
+    {
+        scriptPath = path;
+        savedScript = text;
+        ScriptEditor.Text = text;
+        ScriptName.Text = path is null ? "Untitled" : Path.GetFileName(path);
+        WorkspaceTabs.SelectedItem = ScriptTab;
+    }
+
+    private async void NewScript_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing || ScriptActive || scriptSelecting) return;
+        if (ScriptDirty && !await ConfirmConfigurationAction("Discard unsaved script changes?")) return;
+        SetScript(null, string.Empty);
+    }
+
+    private async void OpenScript_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing || ScriptActive || scriptSelecting) return;
+        try
+        {
+            if (ScriptDirty && !await ConfirmConfigurationAction("Discard unsaved script changes?")) return;
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open Script", AllowMultiple = false,
+                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedScriptFolder)
+            });
+            if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path || closing) return;
+            SetScript(path, await File.ReadAllTextAsync(path));
+        }
+        catch (Exception ex) { await ShowMessage("Open Script", ex.Message); }
+    }
+
+    private async void SaveScript_Click(object? sender, RoutedEventArgs e) => await SaveScriptAsync(false);
+    private async void SaveScriptAs_Click(object? sender, RoutedEventArgs e) => await SaveScriptAsync(true);
+
+    private async Task SaveScriptAsync(bool saveAs)
+    {
+        if (closing || ScriptActive || scriptSelecting) return;
+        try
+        {
+            var path = scriptPath;
+            if (saveAs || path is null)
+            {
+                Directory.CreateDirectory(settings.ResolvedScriptFolder);
+                var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Save Script", DefaultExtension = "txt",
+                    SuggestedFileName = path is null ? "Untitled.txt" : Path.GetFileName(path),
+                    SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedScriptFolder),
+                    FileTypeChoices = [new FilePickerFileType("Script text") { Patterns = ["*.txt"] }]
+                });
+                path = file?.TryGetLocalPath();
+            }
+            if (path is null || closing) return;
+            var text = ScriptEditor.Text ?? string.Empty;
+            await File.WriteAllTextAsync(path, text);
+            scriptPath = path;
+            savedScript = text;
+            ScriptName.Text = Path.GetFileName(path);
+        }
+        catch (Exception ex) { await ShowMessage("Save Script", ex.Message); }
+    }
+
     private async void RunScript_Click(object? sender, RoutedEventArgs e)
     {
         if (closing || ScriptActive || scriptSelecting || connectionOperation || journalSwitching) return;
@@ -740,21 +808,13 @@ public sealed partial class MainWindow : Window
         UpdateConnectionState();
         try
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Run SerialBench script",
-                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(settings.ResolvedScriptFolder),
-                AllowMultiple = false
-            });
-            if (closing || files.Count == 0) return;
-            using var stream = await files[0].OpenReadAsync();
-            using var reader = new StreamReader(stream);
-            var commands = ScriptParser.Parse(await reader.ReadToEndAsync());
+            var commands = ScriptParser.Parse(ScriptEditor.Text ?? string.Empty);
+            var name = scriptPath is null ? "Untitled" : Path.GetFileName(scriptPath);
             if (closing) return;
             scriptCancellation = new CancellationTokenSource();
-            ScriptStatus.Text = $"Running {files[0].Name}...";
+            ScriptStatus.Text = $"Running {name}...";
             UpdateConnectionState();
-            scriptRun = scriptExecutor.RunAsync(commands, scriptCancellation.Token, files[0].Name,
+            scriptRun = scriptExecutor.RunAsync(commands, scriptCancellation.Token, name,
                 progress => ScriptStatus.Text = progress);
             var result = await scriptRun;
             ScriptStatus.Text = result.Message;
@@ -822,6 +882,8 @@ public sealed partial class MainWindow : Window
         ExportJournalMenu.IsEnabled = interactive && !journalSwitching && journalReader is not null;
         NewConfigurationMenu.IsEnabled = OpenConfigurationMenu.IsEnabled = CanReplaceConfiguration && !profileDialogActive;
         PreferencesMenu.IsEnabled = SaveConfigurationMenu.IsEnabled = interactive && !profileDialogActive;
+        NewScriptMenu.IsEnabled = OpenScriptMenu.IsEnabled = SaveScriptMenu.IsEnabled = SaveScriptAsMenu.IsEnabled = interactive;
+        ScriptEditor.IsReadOnly = !interactive;
         CommunicationsPanel.IsEnabled = TracePanel.IsEnabled = !closing;
         RunScriptButton.IsEnabled = interactive && !connectionOperation && !journalSwitching && controller.Recording && controller.JournalState.Complete;
         StopScriptButton.IsEnabled = !closing && scriptCancellation is { IsCancellationRequested: false };
@@ -848,6 +910,7 @@ public sealed partial class MainWindow : Window
         if (allowClose) return;
         e.Cancel = true;
         if (closing || connectionOperation) return;
+        if (ScriptDirty && !await ConfirmConfigurationAction("Exit and discard unsaved script changes?")) return;
         closing = true; UpdateConnectionState();
         scriptCancellation?.Cancel();
         if (scriptRun is { } running) await running;

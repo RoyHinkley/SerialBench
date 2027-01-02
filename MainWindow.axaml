@@ -57,7 +57,7 @@
         </Style>
     </Window.Styles>
     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
-        <Border Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Height="30" Padding="8,0"><Menu HorizontalAlignment="Left" VerticalAlignment="Center"><MenuItem Header="_File"><MenuItem Header="_New"><MenuItem x:Name="NewJournalMenu" Header="Journal" Click="NewJournal_Click"/><MenuItem x:Name="NewConfigurationMenu" Header="Configuration" Click="NewConfiguration_Click"/><MenuItem Header="Script" IsEnabled="False"/></MenuItem><MenuItem Header="_Open"><MenuItem x:Name="OpenJournalMenu" Header="Journal…" Click="OpenJournal_Click"/><MenuItem x:Name="OpenConfigurationMenu" Header="Configuration…" Click="OpenConfiguration_Click"/><MenuItem Header="Script…" Click="RunScript_Click"/></MenuItem><MenuItem x:Name="SaveConfigurationMenu" Header="Save Configuration…" Click="SaveConfiguration_Click"/><MenuItem Header="Save Script" IsEnabled="False"/><MenuItem Header="Save Script As…" IsEnabled="False"/><MenuItem x:Name="ExportJournalMenu" Header="Export Journal…" Click="ExportJournal_Click"/><Separator/><MenuItem x:Name="PreferencesMenu" Header="Preferences…" Click="Preferences_Click"/><Separator/><MenuItem Header="E_xit" Click="Exit_Click"/></MenuItem><MenuItem Header="_Help"><MenuItem Header="Byte expressions" IsEnabled="False"/><MenuItem Header="Frame layouts" IsEnabled="False"/><MenuItem Header="Script language" IsEnabled="False"/><Separator/><MenuItem Header="About SerialBench" Click="About_Click"/></MenuItem></Menu></Border>
+        <Border Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Height="30" Padding="8,0"><Menu HorizontalAlignment="Left" VerticalAlignment="Center"><MenuItem Header="_File"><MenuItem Header="_New"><MenuItem x:Name="NewJournalMenu" Header="Journal" Click="NewJournal_Click"/><MenuItem x:Name="NewConfigurationMenu" Header="Configuration" Click="NewConfiguration_Click"/><MenuItem x:Name="NewScriptMenu" Header="Script" Click="NewScript_Click"/></MenuItem><MenuItem Header="_Open"><MenuItem x:Name="OpenJournalMenu" Header="Journal…" Click="OpenJournal_Click"/><MenuItem x:Name="OpenConfigurationMenu" Header="Configuration…" Click="OpenConfiguration_Click"/><MenuItem x:Name="OpenScriptMenu" Header="Script…" Click="OpenScript_Click"/></MenuItem><MenuItem x:Name="SaveConfigurationMenu" Header="Save Configuration…" Click="SaveConfiguration_Click"/><MenuItem x:Name="SaveScriptMenu" Header="Save Script" Click="SaveScript_Click"/><MenuItem x:Name="SaveScriptAsMenu" Header="Save Script As…" Click="SaveScriptAs_Click"/><MenuItem x:Name="ExportJournalMenu" Header="Export Journal…" Click="ExportJournal_Click"/><Separator/><MenuItem x:Name="PreferencesMenu" Header="Preferences…" Click="Preferences_Click"/><Separator/><MenuItem Header="E_xit" Click="Exit_Click"/></MenuItem><MenuItem Header="_Help"><MenuItem Header="Byte expressions" IsEnabled="False"/><MenuItem Header="Frame layouts" IsEnabled="False"/><MenuItem Header="Script language" IsEnabled="False"/><Separator/><MenuItem Header="About SerialBench" Click="About_Click"/></MenuItem></Menu></Border>
         <Grid Grid.Row="1" Margin="8,0,8,0" ColumnDefinitions="218,*" ColumnSpacing="14">
             <Border Grid.Column="0" VerticalAlignment="Top" BorderThickness="1" BorderBrush="#707070" CornerRadius="4" Padding="10">
                 <StackPanel Spacing="8">
@@ -77,7 +77,7 @@
                     </UniformGrid>
                 </StackPanel>
             </Border>
-            <TabControl Grid.Column="1">
+            <TabControl x:Name="WorkspaceTabs" Grid.Column="1">
                 <TabItem Header="Communications">
                     <Grid x:Name="CommunicationsPanel" Margin="10" RowDefinitions="Auto,*" RowSpacing="12">
                         <Grid RowDefinitions="Auto,Auto" RowSpacing="6"><TextBlock Text="Send" FontSize="16" FontWeight="SemiBold" /><Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"><TextBox x:Name="CommandBox" PlaceholderText="Enter message" KeyDown="CommandBox_KeyDown"><TextBox.ContextMenu><ContextMenu><MenuItem Header="Clear History" Click="ClearCommandHistory_Click"/></ContextMenu></TextBox.ContextMenu><TextBox.InnerRightContent><Button Content="⊗" ToolTip.Tip="New message" Click="ClearCommand_Click" Padding="4"/></TextBox.InnerRightContent></TextBox><Button x:Name="SendButton" Classes="terminalAction" Grid.Column="1" Content="Send" Click="Send_Click" HorizontalAlignment="Right" /></Grid></Grid>
@@ -153,11 +153,17 @@
                         </WrapPanel>
                     </ScrollViewer>
                 </TabItem>
+                <TabItem x:Name="ScriptTab" Header="Script">
+                    <Grid RowDefinitions="Auto,*" RowSpacing="8">
+                        <TextBlock x:Name="ScriptName" Text="Untitled"/>
+                        <TextBox x:Name="ScriptEditor" Grid.Row="1" AcceptsReturn="True" AcceptsTab="True" FontFamily="monospace" TextWrapping="NoWrap" VerticalContentAlignment="Top"/>
+                    </Grid>
+                </TabItem>
             </TabControl>
         </Grid>
         <StackPanel Grid.Row="2" Margin="8,0,8,8" Spacing="4">
             <Grid IsVisible="False" x:Name="SessionPanel" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8"><TextBlock Text="Session" VerticalAlignment="Center"/><TextBox x:Name="LogFileBox" Grid.Column="1" IsReadOnly="True"/><Button Grid.Column="2" Content="New" Click="NewJournal_Click"/><Button Grid.Column="3" Content="Open…" Click="OpenJournal_Click"/></Grid>
-            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8"><Button x:Name="RunScriptButton" Content="Run Script…" Click="RunScript_Click"/><Button x:Name="StopScriptButton" Grid.Column="1" Content="Stop Script" Click="StopScript_Click" IsEnabled="False"/><TextBlock x:Name="ScriptStatus" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
+            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8"><Button x:Name="RunScriptButton" Content="Run Script" Click="RunScript_Click"/><Button x:Name="StopScriptButton" Grid.Column="1" Content="Stop Script" Click="StopScript_Click" IsEnabled="False"/><TextBlock x:Name="ScriptStatus" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
             <TextBlock x:Name="JournalStatus" Foreground="OrangeRed" TextWrapping="Wrap"/>
         </StackPanel>
     </Grid>
