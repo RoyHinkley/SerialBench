@@ -47,7 +47,7 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="ClipToBounds" Value="False"/>
-            <Setter Property="RenderTransform" Value="translateY(-3px)"/>
+            <Setter Property="RenderTransform" Value="translateY(-3.5px)"/>
         </Style>
     </Window.Styles>
     <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
