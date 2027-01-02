@@ -33,16 +33,16 @@
             <Setter Property="Height" Value="1" /><Setter Property="Background" Value="#505050" /><Setter Property="Opacity" Value="0.7" /><Setter Property="Margin" Value="0,1,0,2" />
         </Style>
         <Style Selector="WrapPanel#ConfigurationPanel ComboBox">
-            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,2"/>
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Height" Value="24"/><Setter Property="Padding" Value="6,2"/>
         </Style>
         <Style Selector="WrapPanel#ConfigurationPanel TextBox">
-            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,2"/>
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Height" Value="24"/><Setter Property="Padding" Value="6,2"/>
         </Style>
         <Style Selector="WrapPanel#ConfigurationPanel NumericUpDown">
-            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,2"/>
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Height" Value="24"/><Setter Property="Padding" Value="6,2"/>
         </Style>
         <Style Selector="WrapPanel#ConfigurationPanel CheckBox">
-            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,0,0,0"/>
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Height" Value="24"/><Setter Property="Padding" Value="6,0,0,0"/><Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
     </Window.Styles>
     <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
@@ -87,7 +87,7 @@
                             <TextBlock Text="Connection" FontSize="16" FontWeight="SemiBold" />
                             
                             <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="3">
-                                <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="2" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="1" Content="↻" Width="24" Height="24" MinHeight="24" Padding="0" FontSize="18" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Center" Click="RefreshPorts_Click" />
+                                <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="2" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="1" Width="24" Height="24" MinHeight="24" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Center" Click="RefreshPorts_Click"><TextBlock Text="↻" FontSize="18"><TextBlock.RenderTransform><TranslateTransform Y="-2"/></TextBlock.RenderTransform></TextBlock></Button>
                                 <TextBlock Grid.Row="1" Text="Baud" VerticalAlignment="Center" /><ComboBox x:Name="BaudBox" Classes="connectionValue" Grid.Row="1" Grid.Column="2" SelectedItem="{Binding BaudRate, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="2" Text="Data bits" VerticalAlignment="Center" /><ComboBox x:Name="DataBitsBox" Classes="connectionValue" Grid.Row="2" Grid.Column="2" SelectedItem="{Binding DataBits, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="3" Text="Parity" VerticalAlignment="Center" /><ComboBox x:Name="ParityBox" Classes="connectionValue" Grid.Row="3" Grid.Column="2" SelectedItem="{Binding Parity, Mode=TwoWay}" />
