@@ -44,7 +44,7 @@ public sealed class JournalWriter
         public DateTime Timestamp => Trace?.TimestampUtc ?? Diagnostic!.TimestampUtc;
     }
     private sealed record Gap(long Count, DateTime Earliest, DateTime Latest) : Work;
-    private sealed record Control(string? Path, TaskCompletionSource Completion) : Work;
+    private sealed record Control(string? Path, TaskCompletionSource Completion, bool Overwrite = false) : Work;
 
     public JournalWriter(long ingressBudgetBytes = DefaultBudget)
     {
@@ -159,16 +159,16 @@ public sealed class JournalWriter
     private static Gap Merge(Gap a, Gap b) => new(a.Count + b.Count,
         a.Earliest < b.Earliest ? a.Earliest : b.Earliest, a.Latest > b.Latest ? a.Latest : b.Latest);
 
-    public Task OpenAsync(string path) => Request(Path.GetFullPath(path));
+    public Task OpenAsync(string path, bool overwrite = false) => Request(Path.GetFullPath(path), overwrite);
     public Task PublishAsync() => Request(null);
 
-    private Task Request(string? path)
+    private Task Request(string? path, bool overwrite = false)
     {
         lock (gate)
         {
             if (sealedIngress) return Task.FromException(new ObjectDisposedException(nameof(JournalWriter)));
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            queue.AddLast(new Control(path, completion));
+            queue.AddLast(new Control(path, completion, overwrite));
             Monitor.Pulse(gate);
             return completion.Task;
         }
@@ -208,7 +208,7 @@ public sealed class JournalWriter
                 {
                     try
                     {
-                        if (control.Path is { } path) Switch(path);
+                        if (control.Path is { } path) Switch(path, control.Overwrite);
                         else
                         {
                             if (failure is { } error) throw new IOException("Recording failed.", error);
@@ -263,11 +263,29 @@ public sealed class JournalWriter
         }
     }
 
-    private void Switch(string path)
+    private void Switch(string path, bool overwrite)
     {
         if (reader is { } current && string.Equals(path, current.Path,
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
         {
+            if (overwrite)
+            {
+                // Release both handles before truncating the selected file.
+                if (failure is null) store!.Flush();
+                store!.Dispose();
+                store = null;
+                lock (gate) { reader = null; NotifyLocked(); }
+                var fresh = new SessionStore(path, true);
+                store = fresh;
+                lock (gate)
+                {
+                    reader = new JournalReader(fresh, path);
+                    failure = null;
+                    incomplete = false;
+                    NotifyLocked();
+                }
+                return;
+            }
             if (failure is not null) throw new IOException("Choose a different journal after recording failed.", failure);
             try { store!.Flush(); } catch (Exception e) { Fail(e); throw; }
             return;
@@ -276,7 +294,7 @@ public sealed class JournalWriter
             try { store?.Flush(); } catch (Exception e) { Fail(e); throw; }
 
         // Failed replacement leaves the current reader and file selected.
-        var replacement = new SessionStore(path);
+        var replacement = new SessionStore(path, overwrite);
         try { store?.Dispose(); }
         catch (Exception e)
         {

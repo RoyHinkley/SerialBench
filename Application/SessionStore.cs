@@ -89,11 +89,11 @@ public sealed class SessionStore : IDisposable
     public bool IsFaulted => faulted;
     internal long PendingBytes => pending.Length;
 
-    public SessionStore(string path)
+    public SessionStore(string path, bool overwrite = false)
     {
         // Buffered reads make scanning large histories practical. Appends use explicit-offset
         // writes from our pending buffer, so Dispose cannot retry a failed buffered write.
-        stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, bufferSize: 64 * 1024);
+        stream = new FileStream(path, overwrite ? FileMode.Create : FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, bufferSize: 64 * 1024);
         reader = new BinaryReader(stream, Utf8, leaveOpen: true);
         pendingReader = new BinaryReader(pending, Utf8, leaveOpen: true);
         pendingWriter = new BinaryWriter(pending, Utf8, leaveOpen: true);

@@ -263,11 +263,11 @@ public sealed partial class MainWindow : Window
         finally { journalSwitching = false; UpdateConnectionState(); }
     }
 
-    private async Task OpenJournalAsync(string path)
+    private async Task OpenJournalAsync(string path, bool overwrite = false)
     {
         if (closing || ScriptActive || journalSwitching) return;
         journalSwitching = true;
-        try { await controller.OpenJournalAsync(path); if (!closing) RefreshJournalPresentation(); }
+        try { await controller.OpenJournalAsync(path, overwrite); if (!closing) RefreshJournalPresentation(); }
         finally { journalSwitching = false; UpdateConnectionState(); }
     }
 
@@ -304,12 +304,9 @@ public sealed partial class MainWindow : Window
                 FileTypeChoices = [new FilePickerFileType("SerialBench journal") { Patterns = ["*.sbss"] }]
             });
             if (file?.TryGetLocalPath() is not { } path || closing || ScriptActive) return;
-            if (File.Exists(path) && new FileInfo(path).Length != 0)
-            {
-                await ShowMessage("New Journal", "Choose a new filename. Existing journals are not overwritten.");
-                return;
-            }
-            await OpenJournalAsync(path);
+            var overwrite = File.Exists(path) && new FileInfo(path).Length != 0;
+            if (overwrite && !await ConfirmConfigurationAction($"Replace existing journal {Path.GetFileName(path)}? Its contents will be lost.")) return;
+            await OpenJournalAsync(path, overwrite);
         }
         catch (Exception ex) { ShowJournalStatus($"Cannot create journal: {ex.Message}"); }
     }

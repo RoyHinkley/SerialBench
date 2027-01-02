@@ -158,7 +158,7 @@ public sealed class TerminalController
     public Task NewJournalAsync(string folder) =>
         OpenJournalAsync(SessionWorkspace.CreateAutomaticPath(folder, DateTime.Now));
 
-    public Task OpenJournalAsync(string path) => journal.OpenAsync(path);
+    public Task OpenJournalAsync(string path, bool overwrite = false) => journal.OpenAsync(path, overwrite);
     public Task PublishJournalAsync() => journal.PublishAsync();
 
     public void RecordDiagnostic(string message, bool error = false) =>
