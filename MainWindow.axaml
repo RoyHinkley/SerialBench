@@ -2,18 +2,18 @@
     <Window.Styles>
         <Style Selector="NumericUpDown.timing">
             <Setter Property="HorizontalContentAlignment" Value="Right" />
-            <Setter Property="Width" Value="90" />
+            <Setter Property="Width" Value="101" />
             <Setter Property="HorizontalAlignment" Value="Right" />
         </Style>
         <Style Selector="ComboBox.connectionValue">
             <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="MinWidth" Value="101" />
+            <Setter Property="Width" Value="101" />
         </Style>
         <Style Selector="ComboBox.numericConnectionValue"><Setter Property="HorizontalContentAlignment" Value="Right" /></Style>
         <Style Selector="TextBox.crcValue">
             <Setter Property="TextAlignment" Value="Left" />
             <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
-            <Setter Property="Width" Value="90" />
+            <Setter Property="Width" Value="101" />
             <Setter Property="HorizontalAlignment" Value="Right" />
         </Style>
         <Style Selector="TextBox.byteExpression">
@@ -87,7 +87,7 @@
                             <TextBlock Text="Connection" FontSize="16" FontWeight="SemiBold" />
                             
                             <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="3">
-                                <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="2" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="1" Content="↻" Width="34" Click="RefreshPorts_Click" />
+                                <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="2" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="1" Content="↻" Width="24" Height="24" MinHeight="24" Padding="0" FontSize="18" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Center" Click="RefreshPorts_Click" />
                                 <TextBlock Grid.Row="1" Text="Baud" VerticalAlignment="Center" /><ComboBox x:Name="BaudBox" Classes="connectionValue" Grid.Row="1" Grid.Column="2" SelectedItem="{Binding BaudRate, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="2" Text="Data bits" VerticalAlignment="Center" /><ComboBox x:Name="DataBitsBox" Classes="connectionValue" Grid.Row="2" Grid.Column="2" SelectedItem="{Binding DataBits, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="3" Text="Parity" VerticalAlignment="Center" /><ComboBox x:Name="ParityBox" Classes="connectionValue" Grid.Row="3" Grid.Column="2" SelectedItem="{Binding Parity, Mode=TwoWay}" />
@@ -116,23 +116,23 @@
                         <StackPanel Spacing="4">
                             <TextBlock Text="Protocol" FontSize="16" FontWeight="SemiBold" />
                             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="3">
-                                <TextBlock Text="Layout" ToolTip.Tip="S: start sequence; P: payload; E: end sequence; C: check bytes." VerticalAlignment="Center" /><ComboBox x:Name="FrameLayoutBox" Width="90" HorizontalAlignment="Right" Grid.Column="1" SelectedItem="{Binding FrameLayout, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="1" Text="Start" VerticalAlignment="Center" /><TextBox x:Name="StartExpressionBox" Classes="byteExpression" Width="90" MinWidth="0" HorizontalAlignment="Right" Grid.Row="1" Grid.Column="1" Text="{Binding StartExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
-                                <TextBlock Grid.Row="2" Text="End" VerticalAlignment="Center" /><TextBox x:Name="EndExpressionBox" Classes="byteExpression" Width="90" MinWidth="0" HorizontalAlignment="Right" Grid.Row="2" Grid.Column="1" Text="{Binding EndExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
-                                <TextBlock Grid.Row="3" Text="Check" VerticalAlignment="Center" /><ComboBox x:Name="CheckKindBox" Width="90" HorizontalAlignment="Right" Grid.Row="3" Grid.Column="1" SelectedItem="{Binding CheckKind, Mode=TwoWay}" />
+                                <TextBlock Text="Layout" ToolTip.Tip="S: start sequence; P: payload; E: end sequence; C: check bytes." VerticalAlignment="Center" /><ComboBox x:Name="FrameLayoutBox" Width="101" HorizontalAlignment="Right" Grid.Column="1" SelectedItem="{Binding FrameLayout, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="1" Text="Start" VerticalAlignment="Center" /><TextBox x:Name="StartExpressionBox" Classes="byteExpression" Width="101" MinWidth="0" HorizontalAlignment="Right" Grid.Row="1" Grid.Column="1" Text="{Binding StartExpression, Mode=TwoWay}" ToolTip.Tip="Byte expression" />
+                                <TextBlock Grid.Row="2" Text="End" VerticalAlignment="Center" /><TextBox x:Name="EndExpressionBox" Classes="byteExpression" Width="101" MinWidth="0" HorizontalAlignment="Right" Grid.Row="2" Grid.Column="1" Text="{Binding EndExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
+                                <TextBlock Grid.Row="3" Text="Check method" VerticalAlignment="Center" /><ComboBox x:Name="CheckKindBox" Width="101" HorizontalAlignment="Right" Grid.Row="3" Grid.Column="1" SelectedItem="{Binding CheckKind, Mode=TwoWay}" />
                             </Grid>
                             
                             <StackPanel x:Name="CrcSettingsPanel" Spacing="3">
-<TextBlock Text="CRC16" FontWeight="SemiBold"/>
+
 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="3">
                                 <TextBlock Text="Polynomial" VerticalAlignment="Center" /><TextBox x:Name="CrcPolynomialBox" Classes="crcValue" Grid.Column="1" Text="{Binding CrcPolynomial, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="1" Text="Initial" VerticalAlignment="Center" /><TextBox x:Name="CrcInitialBox" Classes="crcValue" Grid.Row="1" Grid.Column="1" Text="{Binding CrcInitialValue, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="2" Text="Residue" VerticalAlignment="Center" /><TextBox x:Name="CrcResidueBox" Classes="crcValue" Grid.Row="2" Grid.Column="1" Text="{Binding CrcExpectedResidue, Mode=TwoWay}" />
                             </Grid>
                             
-                            <CheckBox x:Name="CrcPostInvertBox" Content="Post-invert CRC" IsChecked="{Binding CrcPostInvert, Mode=TwoWay}" /><Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3">
-<TextBlock Text="Bit order" VerticalAlignment="Center"/><ComboBox x:Name="CrcBitOrderBox" Grid.Column="1" Width="90" SelectionChanged="CrcOrderChanged"><ComboBoxItem Content="LSB first"/><ComboBoxItem Content="MSB first"/></ComboBox>
-<TextBlock Grid.Row="1" Text="Byte order" VerticalAlignment="Center"/><ComboBox x:Name="CrcByteOrderBox" Grid.Row="1" Grid.Column="1" Width="90" SelectionChanged="CrcOrderChanged"><ComboBoxItem Content="LSB first"/><ComboBoxItem Content="MSB first"/></ComboBox>
+                            <Grid ColumnDefinitions="*,101" ColumnSpacing="4"><TextBlock Text="Post-invert CRC" VerticalAlignment="Center"/><CheckBox x:Name="CrcPostInvertBox" Grid.Column="1" IsChecked="{Binding CrcPostInvert, Mode=TwoWay}"/></Grid><Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3">
+<TextBlock Text="Bit order" VerticalAlignment="Center"/><ComboBox x:Name="CrcBitOrderBox" Grid.Column="1" Width="101" SelectionChanged="CrcOrderChanged"><ComboBoxItem Content="LSB first"/><ComboBoxItem Content="MSB first"/></ComboBox>
+<TextBlock Grid.Row="1" Text="Byte order" VerticalAlignment="Center"/><ComboBox x:Name="CrcByteOrderBox" Grid.Row="1" Grid.Column="1" Width="101" SelectionChanged="CrcOrderChanged"><ComboBoxItem Content="LSB first"/><ComboBoxItem Content="MSB first"/></ComboBox>
 </Grid>
                         </StackPanel>
 </StackPanel>
