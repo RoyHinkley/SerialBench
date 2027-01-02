@@ -546,6 +546,11 @@ public sealed partial class MainWindow : Window
         UpdateConnectionState();
     }
 
+    private void ConfigurationPanel_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        WrappedProtocolRule.IsVisible = e.NewSize.Width < 560;
+    }
+
     private bool updatingCrcOrder;
     private void CrcOrderChanged(object? sender, SelectionChangedEventArgs e)
     {
@@ -591,7 +596,7 @@ public sealed partial class MainWindow : Window
         ConnectionStatus.Text = closing ? "Closing" : ready ? "Connected" :
             requested ? channel!.ConnectionState.ToString() : "Disconnected";
         UpdateInstrumentSummary();
-        DetailedTraceBox.IsEnabled = SignalTraceBox.IsEnabled = ReceivedFormatBox.IsEnabled = interactive;
+        DetailedTraceBox.IsEnabled = SignalTraceBox.IsEnabled = ReceivedFormatBox.IsEnabled = SuppressInvalidBox.IsEnabled = interactive;
         Title = ready && !string.IsNullOrWhiteSpace(portName) ? $"{portName} - {ApplicationTitle}" : ApplicationTitle;
         ConnectButton.Content = requested ? "Disconnect" : "Connect";
         ConnectButton.IsEnabled = interactive && !connectionOperation && (requested || !journalSwitching || journalReader is not null);
