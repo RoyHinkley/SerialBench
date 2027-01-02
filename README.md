@@ -57,9 +57,9 @@ A dedicated writer publishes records when caught up, at the staging limit, or ap
 
 ## Session file format (1.0)
 
-The `.sbj` extension identifies SerialBench Journal files. The original binary signature is retained; existing `.sbss` journals of format 1.0 can be renamed to `.sbj` without conversion.
+The `.sbj` extension identifies SerialBench Journal files. Pre-release journals using the former signature are not supported.
 
-All multibyte integers are little-endian. The file begins with ASCII `SBSS`, then one byte each for major (1) and minor (0).
+All multibyte integers are little-endian. The file begins with ASCII `SBJ1`, then one byte each for major (1) and minor (0).
 
 Every record begins with a 20-byte common header:
 
