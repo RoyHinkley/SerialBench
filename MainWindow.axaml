@@ -11,9 +11,9 @@
         </Style>
         <Style Selector="ComboBox.numericConnectionValue"><Setter Property="HorizontalContentAlignment" Value="Right" /></Style>
         <Style Selector="TextBox.crcValue">
-            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="TextAlignment" Value="Left" />
             <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
-            <Setter Property="Width" Value="90" />
+            <Setter Property="Width" Value="150" />
             <Setter Property="HorizontalAlignment" Value="Right" />
         </Style>
         <Style Selector="TextBox.byteExpression">
@@ -42,7 +42,7 @@
             <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,2"/>
         </Style>
         <Style Selector="WrapPanel#ConfigurationPanel CheckBox">
-            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="0"/>
+            <Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="6,0,0,0"/>
         </Style>
     </Window.Styles>
     <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
@@ -85,27 +85,27 @@
                                 <Border Padding="8" HorizontalAlignment="Stretch">
                         <StackPanel Spacing="4">
                             <TextBlock Text="Connection" FontSize="16" FontWeight="SemiBold" />
-                            <Border Classes="sectionRule"/>
-                            <Grid ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
-                                <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="1" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="2" Content="↻" Width="34" Click="RefreshPorts_Click" />
-                                <TextBlock Grid.Row="1" Text="Baud" VerticalAlignment="Center" /><ComboBox x:Name="BaudBox" Classes="connectionValue numericConnectionValue" Grid.Row="1" Grid.Column="1" SelectedItem="{Binding BaudRate, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="2" Text="Data bits" VerticalAlignment="Center" /><ComboBox x:Name="DataBitsBox" Classes="connectionValue numericConnectionValue" Grid.Row="2" Grid.Column="1" SelectedItem="{Binding DataBits, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="3" Text="Parity" VerticalAlignment="Center" /><ComboBox x:Name="ParityBox" Classes="connectionValue" Grid.Row="3" Grid.Column="1" SelectedItem="{Binding Parity, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="4" Text="Stop bits" VerticalAlignment="Center" /><ComboBox x:Name="StopBitsBox" Classes="connectionValue" Grid.Row="4" Grid.Column="1" SelectedItem="{Binding StopBits, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="5" Text="Handshake" VerticalAlignment="Center" /><ComboBox x:Name="HandshakeBox" Classes="connectionValue" Grid.Row="5" Grid.Column="1" SelectedItem="{Binding Handshake, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="6" Text="RTS" VerticalAlignment="Center" /><CheckBox x:Name="RtsBox" Grid.Row="6" Grid.Column="1" Content="Enabled" IsChecked="{Binding RtsEnable, Mode=TwoWay}" ToolTip.Tip="RTS is controlled by hardware handshaking when RTS/CTS is selected." />
-                                <TextBlock Grid.Row="7" Text="DTR" VerticalAlignment="Center" /><CheckBox x:Name="DtrBox" Grid.Row="7" Grid.Column="1" Content="Enabled" IsChecked="{Binding DtrEnable, Mode=TwoWay}" />
+                            
+                            <Grid ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="3">
+                                <TextBlock Grid.Row="0" Text="Port" VerticalAlignment="Center" /><ComboBox x:Name="PortBox" Classes="connectionValue" Grid.Row="0" Grid.Column="2" SelectedItem="{Binding PortName, Mode=TwoWay}" /><Button x:Name="RefreshPortsButton" Grid.Row="0" Grid.Column="1" Content="↻" Width="34" Click="RefreshPorts_Click" />
+                                <TextBlock Grid.Row="1" Text="Baud" VerticalAlignment="Center" /><ComboBox x:Name="BaudBox" Classes="connectionValue numericConnectionValue" Grid.Row="1" Grid.Column="2" SelectedItem="{Binding BaudRate, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="2" Text="Data bits" VerticalAlignment="Center" /><ComboBox x:Name="DataBitsBox" Classes="connectionValue numericConnectionValue" Grid.Row="2" Grid.Column="2" SelectedItem="{Binding DataBits, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="3" Text="Parity" VerticalAlignment="Center" /><ComboBox x:Name="ParityBox" Classes="connectionValue" Grid.Row="3" Grid.Column="2" SelectedItem="{Binding Parity, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="4" Text="Stop bits" VerticalAlignment="Center" /><ComboBox x:Name="StopBitsBox" Classes="connectionValue" Grid.Row="4" Grid.Column="2" SelectedItem="{Binding StopBits, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="5" Text="Handshake" VerticalAlignment="Center" /><ComboBox x:Name="HandshakeBox" Classes="connectionValue" Grid.Row="5" Grid.Column="2" SelectedItem="{Binding Handshake, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="6" Text="Enable RTS" VerticalAlignment="Center" /><CheckBox x:Name="RtsBox" Grid.Row="6" Grid.Column="2" IsChecked="{Binding RtsEnable, Mode=TwoWay}" ToolTip.Tip="RTS is controlled by hardware handshaking when RTS/CTS is selected." />
+                                <TextBlock Grid.Row="7" Text="Enable DTR" VerticalAlignment="Center" /><CheckBox x:Name="DtrBox" Grid.Row="7" Grid.Column="2" IsChecked="{Binding DtrEnable, Mode=TwoWay}" />
                                 
                             </Grid>
                         </StackPanel>
                     </Border>
-                                <Border Padding="8" HorizontalAlignment="Stretch">
+                                <Border Classes="sectionRule"/><Border Padding="8" HorizontalAlignment="Stretch">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Timing (ms)" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/>
+                            <TextBlock Text="Timing (ms)" FontSize="16" FontWeight="SemiBold" />
                             <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="3">
-                                <TextBlock Text="Between messages" ToolTip.Tip="Minimum transmit message interval; -1 disables pacing." VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Column="1" Value="{Binding MillisecondsBetweenMessages, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
-                                <TextBlock Grid.Row="1" Text="Between bytes" ToolTip.Tip="Minimum transmit byte interval; -1 disables pacing." VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Row="1" Grid.Column="1" Value="{Binding MillisecondsBetweenBytes, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
-                                <TextBlock Grid.Row="2" Text="Receive silence" VerticalAlignment="Center" /><NumericUpDown Classes="timing" Grid.Row="2" Grid.Column="1" Value="{Binding MaximumMillisecondsSilenceInMessage, Mode=TwoWay}" Minimum="0" Maximum="60000" FormatString="0" />
+                                <TextBlock Text="Between messages" ToolTip.Tip="Minimum transmit message interval; -1 disables pacing." VerticalAlignment="Center" /><NumericUpDown ShowButtonSpinner="False" Classes="timing" Grid.Column="1" Value="{Binding MillisecondsBetweenMessages, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
+                                <TextBlock Grid.Row="1" Text="Between bytes" ToolTip.Tip="Minimum transmit byte interval; -1 disables pacing." VerticalAlignment="Center" /><NumericUpDown ShowButtonSpinner="False" Classes="timing" Grid.Row="1" Grid.Column="1" Value="{Binding MillisecondsBetweenBytes, Mode=TwoWay}" Minimum="-1" Maximum="60000" FormatString="0" />
+                                <TextBlock Grid.Row="2" Text="Receive silence" VerticalAlignment="Center" /><NumericUpDown ShowButtonSpinner="False" Classes="timing" Grid.Row="2" Grid.Column="1" Value="{Binding MaximumMillisecondsSilenceInMessage, Mode=TwoWay}" Minimum="0" Maximum="60000" FormatString="0" />
                             </Grid>
                             
                         </StackPanel>
@@ -114,12 +114,12 @@
                             <StackPanel VerticalAlignment="Top">
                                 <Border Padding="8" HorizontalAlignment="Stretch">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Protocol" FontSize="16" FontWeight="SemiBold" /><Border Classes="sectionRule"/>
+                            <TextBlock Text="Protocol" FontSize="16" FontWeight="SemiBold" />
                             <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="3">
-                                <TextBlock Text="Layout" ToolTip.Tip="S: start sequence; P: payload; E: end sequence; C: check bytes." VerticalAlignment="Center" /><ComboBox x:Name="FrameLayoutBox" Grid.Column="1" SelectedItem="{Binding FrameLayout, Mode=TwoWay}" />
-                                <TextBlock Grid.Row="1" Text="Start" VerticalAlignment="Center" /><TextBox x:Name="StartExpressionBox" Classes="byteExpression" Grid.Row="1" Grid.Column="1" Text="{Binding StartExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
-                                <TextBlock Grid.Row="2" Text="End" VerticalAlignment="Center" /><TextBox x:Name="EndExpressionBox" Classes="byteExpression" Grid.Row="2" Grid.Column="1" Text="{Binding EndExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
-                                <TextBlock Grid.Row="3" Text="Check" VerticalAlignment="Center" /><ComboBox x:Name="CheckKindBox" Grid.Row="3" Grid.Column="1" SelectedItem="{Binding CheckKind, Mode=TwoWay}" />
+                                <TextBlock Text="Layout" ToolTip.Tip="S: start sequence; P: payload; E: end sequence; C: check bytes." VerticalAlignment="Center" /><ComboBox x:Name="FrameLayoutBox" Width="150" HorizontalAlignment="Right" Grid.Column="1" SelectedItem="{Binding FrameLayout, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="1" Text="Start" VerticalAlignment="Center" /><TextBox x:Name="StartExpressionBox" Classes="byteExpression" Width="150" HorizontalAlignment="Right" Grid.Row="1" Grid.Column="1" Text="{Binding StartExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
+                                <TextBlock Grid.Row="2" Text="End" VerticalAlignment="Center" /><TextBox x:Name="EndExpressionBox" Classes="byteExpression" Width="150" HorizontalAlignment="Right" Grid.Row="2" Grid.Column="1" Text="{Binding EndExpression, Mode=TwoWay}" PlaceholderText="Byte expression" />
+                                <TextBlock Grid.Row="3" Text="Check" VerticalAlignment="Center" /><ComboBox x:Name="CheckKindBox" Width="150" HorizontalAlignment="Right" Grid.Row="3" Grid.Column="1" SelectedItem="{Binding CheckKind, Mode=TwoWay}" />
                             </Grid>
                             
                             <StackPanel x:Name="CrcSettingsPanel" Spacing="3">
@@ -130,7 +130,10 @@
                                 <TextBlock Grid.Row="2" Text="Residue" VerticalAlignment="Center" /><TextBox x:Name="CrcResidueBox" Classes="crcValue" Grid.Row="2" Grid.Column="1" Text="{Binding CrcExpectedResidue, Mode=TwoWay}" />
                             </Grid>
                             <CheckBox Content="Suppress messages with CRC errors" IsChecked="{Binding SuppressCrcErrors, Mode=TwoWay}" />
-                            <CheckBox x:Name="CrcPostInvertBox" Content="Post-invert CRC" IsChecked="{Binding CrcPostInvert, Mode=TwoWay}" /><CheckBox x:Name="CrcMsBitFirstBox" Content="MS bit first" IsChecked="{Binding CrcMsBitFirst, Mode=TwoWay}" /><CheckBox x:Name="CrcMsByteFirstBox" Content="MS byte first" IsChecked="{Binding CrcMsByteFirst, Mode=TwoWay}" />
+                            <CheckBox x:Name="CrcPostInvertBox" Content="Post-invert CRC" IsChecked="{Binding CrcPostInvert, Mode=TwoWay}" /><Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3">
+<TextBlock Text="Bit order" VerticalAlignment="Center"/><ComboBox x:Name="CrcBitOrderBox" Grid.Column="1" Width="150" SelectionChanged="CrcOrderChanged"><ComboBoxItem Content="LSB first"/><ComboBoxItem Content="MSB first"/></ComboBox>
+<TextBlock Grid.Row="1" Text="Byte order" VerticalAlignment="Center"/><ComboBox x:Name="CrcByteOrderBox" Grid.Row="1" Grid.Column="1" Width="150" SelectionChanged="CrcOrderChanged"><ComboBoxItem Content="LSB first"/><ComboBoxItem Content="MSB first"/></ComboBox>
+</Grid>
                         </StackPanel>
 </StackPanel>
                     </Border>

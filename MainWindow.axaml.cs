@@ -546,8 +546,23 @@ public sealed partial class MainWindow : Window
         UpdateConnectionState();
     }
 
+    private bool updatingCrcOrder;
+    private void CrcOrderChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (updatingCrcOrder || sender is not ComboBox box || box.SelectedIndex < 0) return;
+        if (box.Name == "CrcBitOrderBox") configuration.CrcMsBitFirst = box.SelectedIndex == 1;
+        else if (box.Name == "CrcByteOrderBox") configuration.CrcMsByteFirst = box.SelectedIndex == 1;
+    }
+
     private void UpdateInstrumentSummary()
     {
+        updatingCrcOrder = true;
+        try
+        {
+            CrcBitOrderBox.SelectedIndex = configuration.CrcMsBitFirst ? 1 : 0;
+            CrcByteOrderBox.SelectedIndex = configuration.CrcMsByteFirst ? 1 : 0;
+        }
+        finally { updatingCrcOrder = false; }
         CrcSettingsPanel.IsVisible = configuration.CheckKind == MessageCheckKind.Crc16;
         InstrumentPort.Text = configuration.PortName ?? "(no port)";
         var parity = configuration.Parity.ToString()[0];
