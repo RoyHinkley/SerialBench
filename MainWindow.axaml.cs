@@ -95,6 +95,113 @@ public sealed partial class MainWindow : Window
         return await dialog.ShowDialog<string?>(this);
     }
 
+    private void ApplyConfiguration(TerminalConfiguration candidate)
+    {
+            // Preserve the shared configuration object and its subscriptions.
+            var ports = SerialPort.GetPortNames().Append(candidate.PortName).OfType<string>().Distinct().OrderBy(PortSortKey).ToArray();
+            PortBox.ItemsSource = ports;
+            foreach (var property in typeof(TerminalConfiguration).GetProperties().Where(p => p.SetMethod?.IsPublic == true))
+                property.SetValue(configuration, property.GetValue(candidate));
+
+    }
+
+    private async void NewConfiguration_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!CanReplaceConfiguration || profileDialogActive) return;
+        profileDialogActive = true;
+        try
+        {
+            if (!await ConfirmConfigurationAction("Replace the working configuration with factory defaults?") || !CanReplaceConfiguration) return;
+            ApplyConfiguration(new TerminalConfiguration());
+            settings.LastProfileName = null;
+            configuration.SaveLast();
+            settings.Save();
+        }
+        catch (Exception ex) { await ShowMessage("Configuration", ex.Message); }
+        finally { profileDialogActive = false; UpdateConnectionState(); }
+    }
+
+    private async Task ShowMessage(string title, string message)
+    {
+        var dialog = new Window { Title = title, Width = 480, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var ok = new Button { Content = "OK", IsDefault = true, IsCancel = true };
+        ok.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel { Margin = new Thickness(16), Spacing = 12, Children = { new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, ok } };
+        await dialog.ShowDialog(this);
+    }
+
+    private async void About_Click(object? sender, RoutedEventArgs e)
+    {
+        var version = typeof(MainWindow).Assembly.GetName().Version;
+        await ShowMessage("About SerialBench", $"SerialBench\nVersion {version}\nSerial communications diagnostic and qualification tool.");
+    }
+
+    private async void Preferences_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing || ScriptActive || scriptSelecting || profileDialogActive) return;
+        profileDialogActive = true;
+        try
+        {
+            var dialog = new Window { Title = "Preferences", Width = 560, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var panel = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
+            TextBox AddFolder(string label, string value)
+            {
+                var box = new TextBox { Text = value };
+                var browse = new Button { Content = "Browse…" };
+                browse.Click += async (_, _) =>
+                {
+                    var folders = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = label, AllowMultiple = false });
+                    if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } path) box.Text = path;
+                };
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+                Grid.SetColumn(browse, 1);
+                row.Children.Add(box); row.Children.Add(browse);
+                panel.Children.Add(new TextBlock { Text = label }); panel.Children.Add(row);
+                return box;
+            }
+            var log = AddFolder("Journal folder", settings.LogFolder);
+            var script = AddFolder("Script folder", settings.ScriptFolder);
+            var profile = AddFolder("Configuration folder", settings.ProfileFolder);
+            var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var ok = new Button { Content = "OK", IsDefault = true };
+            var cancel = new Button { Content = "Cancel", IsCancel = true };
+            ok.Click += (_, _) =>
+            {
+                try
+                {
+                    var paths = new[] { log.Text, script.Text, profile.Text };
+                    foreach (var path in paths)
+                    {
+                        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Folder paths cannot be empty.");
+                        _ = Path.GetFullPath(path, AppContext.BaseDirectory);
+                    }
+                    dialog.Close(true);
+                }
+                catch (Exception ex) { error.Text = ex.Message; }
+            };
+            cancel.Click += (_, _) => dialog.Close(false);
+            panel.Children.Add(error);
+            panel.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { ok, cancel } });
+            dialog.Content = panel;
+            if (!await dialog.ShowDialog<bool>(this)) return;
+            var old = (settings.LogFolder, settings.ScriptFolder, settings.ProfileFolder);
+            try
+            {
+                settings.LogFolder = log.Text!;
+                settings.ScriptFolder = script.Text!;
+                settings.ProfileFolder = profile.Text!;
+                settings.Save();
+            }
+            catch
+            {
+                (settings.LogFolder, settings.ScriptFolder, settings.ProfileFolder) = old;
+                throw;
+            }
+        }
+        catch (Exception ex) { await ShowMessage("Preferences", ex.Message); }
+        finally { profileDialogActive = false; UpdateConnectionState(); }
+    }
+
     private async void OpenConfiguration_Click(object? sender, RoutedEventArgs e)
     {
         if (!CanReplaceConfiguration || profileDialogActive) return;
@@ -109,11 +216,7 @@ public sealed partial class MainWindow : Window
             if (differs != false && !await ConfirmConfigurationAction("Replace the current working configuration? Unsaved changes will be discarded.")) return;
             if (!CanReplaceConfiguration) return;
             var candidate = profiles.Load(name);
-            // Preserve the shared configuration object and its subscriptions.
-            var ports = SerialPort.GetPortNames().Append(candidate.PortName).OfType<string>().Distinct().OrderBy(PortSortKey).ToArray();
-            PortBox.ItemsSource = ports;
-            foreach (var property in typeof(TerminalConfiguration).GetProperties().Where(p => p.SetMethod?.IsPublic == true))
-                property.SetValue(configuration, property.GetValue(candidate));
+            ApplyConfiguration(candidate);
             configuration.SaveLast();
             settings.Save();
         }
@@ -663,8 +766,8 @@ public sealed partial class MainWindow : Window
         var interactive = !closing && !ScriptActive && !scriptSelecting;
         ConfigurationPanel.IsEnabled = SessionPanel.IsEnabled = interactive;
         NewJournalMenu.IsEnabled = OpenJournalMenu.IsEnabled = interactive && !journalSwitching;
-        OpenConfigurationMenu.IsEnabled = CanReplaceConfiguration && !profileDialogActive;
-        SaveConfigurationMenu.IsEnabled = interactive && !profileDialogActive;
+        NewConfigurationMenu.IsEnabled = OpenConfigurationMenu.IsEnabled = CanReplaceConfiguration && !profileDialogActive;
+        PreferencesMenu.IsEnabled = SaveConfigurationMenu.IsEnabled = interactive && !profileDialogActive;
         CommunicationsPanel.IsEnabled = TracePanel.IsEnabled = !closing;
         RunScriptButton.IsEnabled = interactive && !connectionOperation && !journalSwitching && controller.Recording && controller.JournalState.Complete;
         StopScriptButton.IsEnabled = !closing && scriptCancellation is { IsCancellationRequested: false };
