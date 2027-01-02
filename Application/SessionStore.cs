@@ -47,7 +47,7 @@ public enum JournalSequence { All, Ordinary, Detailed, Noisy, Received }
 /// After a write/flush failure no further record may be appended to this store.</remarks>
 public sealed class SessionStore : IDisposable
 {
-    private static readonly byte[] Magic = "SBJ1"u8.ToArray();
+    private static readonly byte[] Magic = ".sbj"u8.ToArray();
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private const byte MajorVersion = 1, MinorVersion = 0;
     private const int FileHeaderLength = 6;
