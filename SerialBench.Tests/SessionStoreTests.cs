@@ -34,7 +34,7 @@ public sealed class SessionStoreTests
                 Assert.Equal([0xCC, 0xDD], rx.Suffix);
                 Assert.Equal("check failed: µ", Assert.IsType<DiagnosticSessionRecord>(store.ReadEvent(2)).Text);
             }
-            Assert.Equal([0x53, 0x42, 0x53, 0x53, 0x01, 0x00], File.ReadAllBytes(path)[..6]);
+            Assert.Equal([0x53, 0x42, 0x4A, 0x31, 0x01, 0x00], File.ReadAllBytes(path)[..6]);
             using var reopened = new SessionStore(path);
             Assert.Equal(3, reopened.EventCount);
             Assert.Equal([1], reopened.RxMessageEvents);
@@ -159,7 +159,7 @@ public sealed class SessionStoreTests
         var path = TempPath();
         try
         {
-            byte[] original = [0x53, 0x42, 0x53, 0x53, 2, 0, 3, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            byte[] original = [0x53, 0x42, 0x4A, 0x31, 2, 0, 3, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
             File.WriteAllBytes(path, original);
             Assert.Throws<InvalidDataException>(() => new SessionStore(path));
             Assert.Equal(original, File.ReadAllBytes(path));
