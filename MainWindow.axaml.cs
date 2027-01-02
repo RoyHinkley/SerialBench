@@ -63,6 +63,82 @@ public sealed partial class MainWindow : Window
         journalTimer.Start();
         Closing += MainWindow_Closing;
     }
+    private bool profileDialogActive;
+    private bool CanReplaceConfiguration => !closing && !ScriptActive && !scriptSelecting && !connectionOperation && channel?.ConnectionRequested != true;
+    private void Exit_Click(object? sender, RoutedEventArgs e) => Close();
+
+    private async Task<bool> ConfirmConfigurationAction(string message)
+    {
+        var dialog = new Window { Title = "Configuration", Width = 440, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var yes = new Button { Content = "Continue" };
+        var no = new Button { Content = "Cancel", IsCancel = true };
+        yes.Click += (_, _) => dialog.Close(true);
+        no.Click += (_, _) => dialog.Close(false);
+        dialog.Content = new StackPanel { Margin = new Thickness(16), Spacing = 12, Children = { new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { yes, no } } } };
+        return await dialog.ShowDialog<bool>(this);
+    }
+
+    private async Task<string?> ChooseConfigurationName(ConfigurationProfiles profiles, bool save)
+    {
+        var dialog = new Window { Title = save ? "Save Configuration" : "Open Configuration", Width = 400, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var list = new ComboBox { ItemsSource = profiles.List(), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, SelectedItem = profiles.SuggestedLoadName };
+        var name = new TextBox { Text = profiles.SuggestedSaveName ?? "", Watermark = "Configuration name" };
+        if (save) list.SelectionChanged += (_, _) => { if (list.SelectedItem is string selected) name.Text = selected; };
+        var ok = new Button { Content = save ? "Save" : "Open" };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        ok.Click += (_, _) => { var selected = save ? name.Text : list.SelectedItem as string; if (!string.IsNullOrWhiteSpace(selected)) dialog.Close(selected); };
+        cancel.Click += (_, _) => dialog.Close(null);
+        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 8, Children = { new TextBlock { Text = "Saved configurations" }, list } };
+        if (save) panel.Children.Add(name);
+        panel.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { ok, cancel } });
+        dialog.Content = panel;
+        return await dialog.ShowDialog<string?>(this);
+    }
+
+    private async void OpenConfiguration_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!CanReplaceConfiguration || profileDialogActive) return;
+        profileDialogActive = true;
+        try
+        {
+            var profiles = new ConfigurationProfiles(settings);
+            var name = await ChooseConfigurationName(profiles, false);
+            if (name is null || !CanReplaceConfiguration) return;
+            bool? differs;
+            try { differs = profiles.DiffersFromSaved(configuration); } catch { differs = null; }
+            if (differs != false && !await ConfirmConfigurationAction("Replace the current working configuration? Unsaved changes will be discarded.")) return;
+            if (!CanReplaceConfiguration) return;
+            var candidate = profiles.Load(name);
+            // Preserve the shared configuration object and its subscriptions.
+            var ports = SerialPort.GetPortNames().Append(candidate.PortName).OfType<string>().Distinct().OrderBy(PortSortKey).ToArray();
+            PortBox.ItemsSource = ports;
+            foreach (var property in typeof(TerminalConfiguration).GetProperties().Where(p => p.SetMethod?.IsPublic == true))
+                property.SetValue(configuration, property.GetValue(candidate));
+            configuration.SaveLast();
+            settings.Save();
+        }
+        catch (Exception ex) { await ConfirmConfigurationAction($"Cannot open configuration: {ex.Message}"); }
+        finally { profileDialogActive = false; UpdateConnectionState(); }
+    }
+
+    private async void SaveConfiguration_Click(object? sender, RoutedEventArgs e)
+    {
+        if (closing || ScriptActive || scriptSelecting || profileDialogActive) return;
+        profileDialogActive = true;
+        try
+        {
+            var profiles = new ConfigurationProfiles(settings);
+            var name = await ChooseConfigurationName(profiles, true);
+            if (name is null || closing || ScriptActive) return;
+            var exists = profiles.List().Contains(name, StringComparer.OrdinalIgnoreCase);
+            if (exists && !await ConfirmConfigurationAction($"Overwrite configuration {name}?")) return;
+            profiles.Save(name, configuration, exists);
+            settings.Save();
+        }
+        catch (Exception ex) { await ConfirmConfigurationAction($"Cannot save configuration: {ex.Message}"); }
+        finally { profileDialogActive = false; UpdateConnectionState(); }
+    }
+
     private void RefreshPorts_Click(object? sender, RoutedEventArgs eventArgs) => RefreshPorts();
     private void RefreshPorts() { var ports = SerialPort.GetPortNames().OrderBy(PortSortKey).ThenBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray(); PortBox.ItemsSource = ports; if (string.IsNullOrWhiteSpace(configuration.PortName)) configuration.PortName = ports.FirstOrDefault(); }
     private static int PortSortKey(string p) => p.StartsWith("COM", StringComparison.OrdinalIgnoreCase) && int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue;
@@ -586,6 +662,9 @@ public sealed partial class MainWindow : Window
     {
         var interactive = !closing && !ScriptActive && !scriptSelecting;
         ConfigurationPanel.IsEnabled = SessionPanel.IsEnabled = interactive;
+        NewJournalMenu.IsEnabled = OpenJournalMenu.IsEnabled = interactive && !journalSwitching;
+        OpenConfigurationMenu.IsEnabled = CanReplaceConfiguration && !profileDialogActive;
+        SaveConfigurationMenu.IsEnabled = interactive && !profileDialogActive;
         CommunicationsPanel.IsEnabled = TracePanel.IsEnabled = !closing;
         RunScriptButton.IsEnabled = interactive && !connectionOperation && !journalSwitching && controller.Recording && controller.JournalState.Complete;
         StopScriptButton.IsEnabled = !closing && scriptCancellation is { IsCancellationRequested: false };
@@ -619,7 +698,7 @@ public sealed partial class MainWindow : Window
         configuration.PropertyChanged -= Configuration_PropertyChanged;
         var incomplete = !await controller.ShutdownAsync(ShowJournalStatus);
         controller.SignalsChanged -= SignalsChanged;
-        try { configuration.SaveLast(); } catch { }
+        try { configuration.SaveLast(); settings.Save(); } catch { }
         allowClose = true;
         if (incomplete || controller.RecordingFailure is not null)
         {
